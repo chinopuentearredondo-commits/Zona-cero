@@ -1,0 +1,6 @@
+{
+  "name": "Zona Cero",
+  "description": "Juego de supervivencia por radiación en español con exploración exterior 2D pixel art, interiores 3D para lootear y tu perro compañero Max.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
