@@ -3,16 +3,20 @@ package com.example.ui.components
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
@@ -25,19 +29,21 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.DirectionsRun
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Backpack
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FlashlightOn
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Radar
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -46,25 +52,37 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.game.data.ItemCatalog
+import com.example.game.data.WorldMapData
 import com.example.game.model.ActiveOverlay
 import com.example.game.model.GameMode
 import com.example.game.model.GameUiState
 import com.example.game.model.MaxStatus
+import com.example.game.model.TileType
 import com.example.ui.theme.EnergyCyan
 import com.example.ui.theme.FoodOrange
+import com.example.ui.theme.GeigerAmber
 import com.example.ui.theme.GeigerGreen
 import com.example.ui.theme.GeigerRed
 import com.example.ui.theme.TacticalBorder
@@ -73,188 +91,330 @@ import com.example.ui.theme.TacticalText
 import com.example.ui.theme.TacticalTextMuted
 import com.example.ui.theme.WaterBlue
 import java.util.Locale
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
 
+/**
+ * Horizontal widescreen HUD modeled directly after the user's Villa Seca reference screenshot:
+ * - Top-Left: RADIACIÓN segmented bar + stacked HP/COM/SED/ENE bars + sound/home buttons
+ * - Top-Right: Circular Minimap radar (tap to open full map!) + Region name, coords, objective
+ * - Bottom-Left: Max companion card + compact ergonomic D-pad / 3D arrows
+ * - Bottom-Center: Classic 1-7 Hotbar with pixel item icons & backpack weight/slots
+ * - Bottom-Right: Glowing contextual action button + Sprint / Flashlight / Geiger / Mochila
+ */
 @Composable
 fun TacticalTopHud(
     state: GameUiState,
+    worldGrid: Array<Array<TileType>>,
     onToggleSound: () -> Unit,
+    onOpenSettings: () -> Unit,
     onReturnTitle: () -> Unit,
+    onOpenMap: () -> Unit,
+    onOpenGeiger: () -> Unit,
+    onOpenInventory: () -> Unit,
+    onZoomIn: () -> Unit,
+    onZoomOut: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
+    val radColor = when {
+        state.currentRadMicroSv >= 5f -> GeigerRed
+        state.currentRadMicroSv >= 1f -> GeigerAmber
+        else -> GeigerGreen
+    }
+
+    Row(
         modifier = modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.statusBars)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Top,
     ) {
-        // Row 1: Vital bars + zone badge + sound/menu icons
-        Surface(
-            color = TacticalSurface.copy(alpha = 0.88f),
-            shape = RoundedCornerShape(8.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .border(1.dp, TacticalBorder, RoundedCornerShape(8.dp)),
+        // TOP-LEFT: Player portrait (MiniDayZ style) + Radiation segmented bar + stacked vital bars + zoom
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.Top,
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+            Surface(
+                onClick = onOpenInventory,
+                color = Color(0xFF282520),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier
+                    .size(56.dp)
+                    .border(2.dp, radColor.copy(alpha = 0.9f), RoundedCornerShape(8.dp))
+                    .testTag("hud_player_portrait"),
             ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Image(
+                        painter = painterResource(id = R.drawable.portrait_player),
+                        contentDescription = "Perfil del jugador",
+                        modifier = Modifier.fillMaxSize().padding(2.dp).clip(RoundedCornerShape(6.dp)),
+                    )
+                    // Subtle live HP strip along bottom edge of portrait frame
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .background(Color(0xBB14120F)),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth((state.health / 100f).coerceIn(0f, 1f))
+                                .height(4.dp)
+                                .background(GeigerRed),
+                        )
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(
-                    modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    MiniStatBar("HP", state.health, GeigerRed)
-                    MiniStatBar("COM", state.food, FoodOrange)
-                    MiniStatBar("SED", state.thirst, WaterBlue)
-                    MiniStatBar("ENE", state.energy, EnergyCyan)
+                Surface(
+                    color = TacticalSurface.copy(alpha = 0.86f),
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier
+                        .border(1.dp, TacticalBorder, RoundedCornerShape(6.dp))
+                        .clickable(onClick = onOpenGeiger)
+                        .testTag("top_rad_meter"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(Icons.Default.Warning, "Radiación", tint = radColor, modifier = Modifier.size(20.dp))
+                        Column {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("RADIACIÓN", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = TacticalText, fontWeight = FontWeight.Bold)
+                                Text(
+                                    String.format(Locale.US, "%.2f µSv/h", state.currentRadMicroSv),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                    color = radColor,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                            Spacer(Modifier.height(2.dp))
+                            // 10 segmented ticks just like Villa Seca!
+                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                val lit = ((state.currentRadMicroSv / 10f) * 10f).toInt().coerceIn(1, 10)
+                                for (i in 0 until 10) {
+                                    val segCol = when {
+                                        i >= lit -> Color(0xFF14120E)
+                                        i >= 7 -> GeigerRed
+                                        i >= 4 -> GeigerAmber
+                                        else -> GeigerGreen
+                                    }
+                                    Box(modifier = Modifier.size(width = 11.dp, height = 7.dp).background(segCol, RoundedCornerShape(1.dp)))
+                                }
+                            }
+                        }
+                        if (state.isRaining) {
+                            Icon(Icons.Default.WaterDrop, "Lluvia", tint = WaterBlue, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+                Surface(
+                    color = TacticalSurface.copy(alpha = 0.80f),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.border(1.dp, TacticalBorder.copy(alpha = 0.7f), RoundedCornerShape(8.dp)),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = onToggleSound, modifier = Modifier.testTag("toggle_sound_button")) {
+                            Icon(
+                                if (state.soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                                "Sonido", tint = TacticalText, modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        IconButton(onClick = onOpenSettings, modifier = Modifier.testTag("open_settings_button")) {
+                            Icon(Icons.Default.Settings, "Configuración de audio", tint = GeigerGreen, modifier = Modifier.size(18.dp))
+                        }
+                        IconButton(onClick = onReturnTitle, modifier = Modifier.testTag("menu_home_button")) {
+                            Icon(Icons.Default.Home, "Menú", tint = TacticalTextMuted, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
+
+            // Stacked compact Vital Bars + discrete + / - Zoom buttons in 2D
+            Row(
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Surface(
+                    color = TacticalSurface.copy(alpha = 0.78f),
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier.border(1.dp, TacticalBorder.copy(alpha = 0.75f), RoundedCornerShape(6.dp)),
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        StackedVitalBar(Icons.Default.Favorite, state.health, GeigerRed)
+                        StackedVitalBar(Icons.Default.LocalFireDepartment, state.food, FoodOrange)
+                        StackedVitalBar(Icons.Default.WaterDrop, state.thirst, WaterBlue)
+                        StackedVitalBar(Icons.Default.FlashlightOn, state.energy, EnergyCyan)
+                    }
                 }
 
-                Spacer(Modifier.width(6.dp))
+                if (state.mode == GameMode.PLAYING_2D) {
+                    val canZoomIn = state.worldZoom < 1.36f
+                    val canZoomOut = state.worldZoom > 0.60f
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        ZoomControlButton(
+                            icon = Icons.Default.Add,
+                            description = "Acercar zoom",
+                            accent = GeigerGreen,
+                            enabled = canZoomIn,
+                            tag = "zoom_in_button",
+                            onClick = onZoomIn,
+                        )
+                        ZoomControlButton(
+                            icon = Icons.Default.Remove,
+                            description = "Alejar zoom",
+                            accent = WaterBlue,
+                            enabled = canZoomOut,
+                            tag = "zoom_out_button",
+                            onClick = onZoomOut,
+                        )
+                    }
+                }
+            }
+            }
+        }
 
-                // Zone Chip
+        // CENTER: Transient toast notice OR 3D interior room pill
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+        ) {
+            if (state.mode == GameMode.PLAYING_3D) {
+                val roomTitle = state.interiorRooms[state.currentInteriorId]?.title.orEmpty()
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(state.currentRegion.zone.color.copy(alpha = 0.2f))
-                        .border(1.dp, state.currentRegion.zone.color, RoundedCornerShape(4.dp))
-                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color(0xD91A1713))
+                        .border(1.dp, GeigerGreen.copy(alpha = 0.8f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Text("3D · $roomTitle (arrastra para girar)", style = MaterialTheme.typography.labelSmall, color = GeigerGreen)
+                }
+            }
+            AnimatedVisibility(visible = state.noticeMessage != null, enter = fadeIn(), exit = fadeOut()) {
+                Box(
+                    modifier = Modifier
+                        .padding(top = 4.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color(0xEB171410))
+                        .border(1.dp, Color(state.noticeColorHex), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
                 ) {
                     Text(
-                        text = state.currentRegion.displayName.take(10),
+                        text = state.noticeMessage.orEmpty(),
                         style = MaterialTheme.typography.labelSmall,
-                        color = state.currentRegion.zone.color,
-                        maxLines = 1,
-                    )
-                }
-
-                IconButton(onClick = onToggleSound, modifier = Modifier.testTag("toggle_sound_button")) {
-                    Icon(
-                        imageVector = if (state.soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                        contentDescription = "Sonido",
-                        tint = TacticalText,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                IconButton(onClick = onReturnTitle, modifier = Modifier.testTag("menu_home_button")) {
-                    Icon(
-                        imageVector = Icons.Default.Home,
-                        contentDescription = "Menú",
-                        tint = TacticalTextMuted,
-                        modifier = Modifier.size(20.dp),
+                        color = Color(state.noticeColorHex),
+                        maxLines = 2,
+                        textAlign = TextAlign.Center,
                     )
                 }
             }
         }
 
-        // Row 2: Mission / Max alert / Active Buffs & Rad chip
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Surface(
-                color = TacticalSurface.copy(alpha = 0.84f),
-                shape = RoundedCornerShape(6.dp),
+        // TOP-RIGHT: Circular Minimap Radar + Region Name + Coordinates + Objective!
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Box(
                 modifier = Modifier
-                    .weight(1f)
-                    .border(1.dp, TacticalBorder.copy(alpha = 0.7f), RoundedCornerShape(6.dp)),
+                    .size(92.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xCC1B1813))
+                    .border(2.dp, TacticalBorder, CircleShape)
+                    .clickable(onClick = onOpenMap)
+                    .testTag("circular_minimap"),
+                contentAlignment = Alignment.Center,
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    if (state.maxStatus == MaxStatus.FOLLOWING) {
-                        Image(
-                            painter = painterResource(id = R.drawable.portrait_max),
-                            contentDescription = "Max",
-                            modifier = Modifier
-                                .size(22.dp)
-                                .clip(CircleShape)
-                                .border(1.dp, Color(0xFFFFD447), CircleShape),
-                        )
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val radiusTiles = 10f
+                    val scale = size.minDimension / (radiusTiles * 2f)
+                    val cx = size.width / 2f
+                    val cy = size.height / 2f
+
+                    for (dy in -10..10) {
+                        for (dx in -10..10) {
+                            if (dx * dx + dy * dy > 100) continue
+                            val wx = state.playerX.toInt() + dx
+                            val wy = state.playerY.toInt() + dy
+                            if (wx !in 0 until WorldMapData.MAP_W || wy !in 0 until WorldMapData.MAP_H) continue
+                            val key = WorldMapData.cellKey(wx, wy)
+                            if (key !in state.revealedCells) continue
+                            val t = worldGrid[wy][wx]
+                            val col = when {
+                                t.isWater -> WaterBlue
+                                t == TileType.ASPHALT -> Color(0xFF5D5B55)
+                                t == TileType.DIRT_PATH -> Color(0xFF8C7759)
+                                t == TileType.BUS_LEFT || t == TileType.BUS_RIGHT -> Color(0xFFA8473F)
+                                t == TileType.ROOF || t == TileType.WALL || t == TileType.STALL || t == TileType.GAS_PUMP -> Color(0xFFD99E32)
+                                t == TileType.DOOR_OPEN -> GeigerGreen
+                                t == TileType.DOOR_LOCKED -> GeigerRed
+                                t == TileType.BARREL_RAD -> Color(0xFFFFEE58)
+                                else -> WorldMapData.regionAt(wx, wy).zone.color.copy(alpha = 0.34f)
+                            }
+                            drawRect(col, Offset(cx + dx * scale, cy + dy * scale), androidx.compose.ui.geometry.Size(scale + 0.8f, scale + 0.8f))
+                        }
                     }
+
+                    // Max dot
+                    if (state.maxStatus == MaxStatus.FOLLOWING) {
+                        val mdx = (state.maxX - state.playerX) * scale
+                        val mdy = (state.maxY - state.playerY) * scale
+                        drawCircle(Color(0xFFFFD447), 4f, Offset(cx + mdx, cy + mdy))
+                    }
+
+                    // Player direction arrow
+                    val ang = if (state.mode == GameMode.PLAYING_3D) state.interiorAngle else -Math.PI.toFloat() / 2f
+                    val tip = Offset(cx + cos(ang) * 7f, cy + sin(ang) * 7f)
+                    val left = Offset(cx + cos(ang + 2.4f) * 6f, cy + sin(ang + 2.4f) * 6f)
+                    val right = Offset(cx + cos(ang - 2.4f) * 6f, cy + sin(ang - 2.4f) * 6f)
+                    val arrow = Path().apply { moveTo(tip.x, tip.y); lineTo(left.x, left.y); lineTo(right.x, right.y); close() }
+                    drawPath(arrow, Color.White)
+                    drawCircle(GeigerGreen.copy(alpha = 0.35f), size.minDimension / 2f - 2f, style = Stroke(2f))
+                }
+                Text("N", style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp), color = TacticalText, modifier = Modifier.align(Alignment.TopCenter).padding(top = 2.dp))
+            }
+
+            Surface(
+                color = TacticalSurface.copy(alpha = 0.82f),
+                shape = RoundedCornerShape(6.dp),
+                modifier = Modifier.border(1.dp, TacticalBorder.copy(alpha = 0.6f), RoundedCornerShape(6.dp)),
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp), horizontalAlignment = Alignment.End) {
+                    Text(state.currentRegion.displayName, style = MaterialTheme.typography.titleSmall.copy(fontSize = 11.sp), color = state.currentRegion.zone.color)
                     Text(
-                        text = state.maxAlertText ?: state.missionText,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (state.maxAlertText != null) Color(0xFFFFD447) else TacticalText,
+                        "x: ${state.playerX.toInt()} y: ${state.playerY.toInt()} · Obj: ${state.missionText.take(26)}…",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
+                        color = TacticalTextMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-            }
-
-            if (state.isRaining) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(WaterBlue.copy(alpha = 0.25f))
-                        .border(1.dp, WaterBlue, RoundedCornerShape(6.dp))
-                        .padding(horizontal = 6.dp, vertical = 4.dp),
-                ) {
-                    Icon(Icons.Default.WaterDrop, "Lluvia", tint = WaterBlue, modifier = Modifier.size(16.dp))
-                }
-            }
-
-            if (state.geigerUnlocked) {
-                val radColor = when {
-                    state.currentRadMicroSv >= 5f -> GeigerRed
-                    state.currentRadMicroSv >= 1f -> Color(0xFFF5A623)
-                    else -> GeigerGreen
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color(0xFF152216).copy(alpha = 0.9f))
-                        .border(1.dp, radColor, RoundedCornerShape(6.dp))
-                        .padding(horizontal = 7.dp, vertical = 4.dp),
-                ) {
-                    Text(
-                        text = String.format(Locale.US, "%.2f µSv", state.currentRadMicroSv),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = radColor,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-            }
-        }
-
-        // Transient Toast Notice
-        AnimatedVisibility(visible = state.noticeMessage != null, enter = fadeIn(), exit = fadeOut()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(Color(0xE6141B20))
-                    .border(1.dp, Color(state.noticeColorHex), RoundedCornerShape(6.dp))
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = state.noticeMessage.orEmpty(),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Color(state.noticeColorHex),
-                    maxLines = 2,
-                )
             }
         }
     }
 }
 
 @Composable
-private fun MiniStatBar(label: String, value: Float, color: Color) {
-    Column(modifier = Modifier.width(38.dp)) {
-        Text(label, style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp), color = TacticalTextMuted)
-        Spacer(Modifier.height(2.dp))
+private fun StackedVitalBar(icon: ImageVector, value: Float, color: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Icon(icon, null, tint = color, modifier = Modifier.size(12.dp))
         Box(
             modifier = Modifier
-                .fillMaxWidth()
+                .width(74.dp)
                 .height(6.dp)
                 .clip(RoundedCornerShape(3.dp))
-                .background(Color(0xFF10161A)),
+                .background(Color(0xFF12100C)),
         ) {
             Box(
                 modifier = Modifier
@@ -270,10 +430,11 @@ private fun MiniStatBar(label: String, value: Float, color: Color) {
 fun BottomControlsOverlay(
     state: GameUiState,
     onMoveInput: (Float, Float) -> Unit,
-    onTurnInput: (Float) -> Unit,
     onActionClick: () -> Unit,
     onOpenOverlay: (ActiveOverlay) -> Unit,
     onToggleFlashlight: () -> Unit,
+    onToggleSprint: () -> Unit,
+    onHotbarClick: (String) -> Unit,
     onExit3D: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -281,94 +442,133 @@ fun BottomControlsOverlay(
         modifier = modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.Bottom,
     ) {
-        // Left: D-pad for 2D walking or 3D forward/back/turn
-        if (state.mode == GameMode.PLAYING_2D) {
-            DPad2D(onMoveInput = onMoveInput)
-        } else {
-            Controls3D(onMoveInput = onMoveInput, onTurnInput = onTurnInput)
+        // BOTTOM-LEFT: Translucent circular analog joystick (works in 2D & 3D!) + Max companion card
+        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            AnalogJoystick(
+                onMoveInput = onMoveInput,
+                modifier = Modifier.testTag("analog_joystick"),
+            )
+
+            if (state.maxStatus == MaxStatus.FOLLOWING) {
+                Surface(
+                    color = TacticalSurface.copy(alpha = 0.86f),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .width(126.dp)
+                        .border(1.dp, Color(0xFFD9B46E).copy(alpha = 0.8f), RoundedCornerShape(8.dp)),
+                ) {
+                    Column(modifier = Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Image(
+                                painter = painterResource(id = R.drawable.portrait_max),
+                                contentDescription = "Max",
+                                modifier = Modifier.size(28.dp).clip(CircleShape).border(1.dp, Color(0xFFFFD447), CircleShape),
+                            )
+                            Column {
+                                Text("MAX", style = MaterialTheme.typography.labelSmall, color = Color(0xFFFFD447), fontWeight = FontWeight.Bold)
+                                Box(modifier = Modifier.width(66.dp).height(4.dp).background(GeigerRed, RoundedCornerShape(2.dp)))
+                            }
+                        }
+                        Text(
+                            text = state.maxAlertText ?: "Max está bien",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
+                            color = TacticalTextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
         }
 
-        // Right: Quick actions + primary Context Action button
-        Column(
-            horizontalAlignment = Alignment.End,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            // Contextual action button (only shown when something interactable is nearby)
+        // BOTTOM-CENTER: Classic Villa Seca Hotbar (1–6 live items!)
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xD61A1713))
+                    .border(1.dp, TacticalBorder, RoundedCornerShape(8.dp))
+                    .padding(4.dp),
+            ) {
+                val hotbarItems = state.inventory.take(6)
+                for (i in 0 until 6) {
+                    val inst = hotbarItems.getOrNull(i)
+                    if (inst != null) {
+                        val def = ItemCatalog.get(inst.itemId)
+                        val isEq = state.equipped.values.contains(inst.uid)
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .border(if (isEq) 2.dp else 1.dp, if (isEq) GeigerGreen else def.rarity.color.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
+                                .clickable { onHotbarClick(inst.uid) }
+                                .testTag("hotbar_slot_$i"),
+                        ) {
+                            PixelItemIcon(def, modifier = Modifier.fillMaxSize())
+                            Text(
+                                text = "${i + 1}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
+                                color = Color.White,
+                                modifier = Modifier.align(Alignment.BottomEnd).background(Color(0xAA000000), RoundedCornerShape(2.dp)).padding(horizontal = 2.dp),
+                            )
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Color(0x55221E18))
+                                .border(1.dp, TacticalBorder.copy(alpha = 0.4f), RoundedCornerShape(6.dp)),
+                            contentAlignment = Alignment.BottomEnd,
+                        ) {
+                            Text("${i + 1}", style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp), color = TacticalTextMuted, modifier = Modifier.padding(2.dp))
+                        }
+                    }
+                }
+            }
+            Text("Mochila ${state.usedSlots}/${state.maxSlots} esp.", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = TacticalText)
+        }
+
+        // BOTTOM-RIGHT: Contextual Action + Compact Controls
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(5.dp)) {
             AnimatedVisibility(visible = state.contextualAction != null) {
                 state.contextualAction?.let { action ->
                     Button(
                         onClick = onActionClick,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = if (action.actionType == "ATTACK_RAT" || action.actionType == "SCARE_RATS_LIGHT") GeigerRed else GeigerGreen,
-                            contentColor = Color(0xFF10161B),
+                            contentColor = Color(0xFF14110C),
                         ),
                         shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("contextual_action_button"),
+                        modifier = Modifier.height(48.dp).testTag("contextual_action_button"),
                     ) {
-                        Text(
-                            text = action.label,
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
-                        )
+                        Text(action.label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                 }
             }
 
-            if (state.mode == GameMode.PLAYING_3D) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    QuickHudButton(
-                        icon = Icons.Default.FlashlightOn,
-                        label = if (state.isFlashlightOn) "ON" else "OFF",
-                        accent = if (state.isFlashlightOn) Color(0xFFFFEE96) else TacticalTextMuted,
-                        tag = "flashlight_button",
-                        onClick = onToggleFlashlight,
-                    )
-                    QuickHudButton(
-                        icon = Icons.AutoMirrored.Filled.ArrowBack,
-                        label = "Salir",
-                        accent = Color(0xFFF5A623),
-                        tag = "exit_3d_button",
-                        onClick = onExit3D,
-                    )
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                if (state.mode == GameMode.PLAYING_3D) {
+                    MiniActionChip(Icons.Default.FlashlightOn, if (state.isFlashlightOn) "ON" else "OFF", if (state.isFlashlightOn) Color(0xFFFFEE96) else TacticalTextMuted, "flashlight_button", onToggleFlashlight)
+                    MiniActionChip(Icons.AutoMirrored.Filled.ArrowBack, "Salir", GeigerAmber, "exit_3d_button", onExit3D)
+                } else {
+                    MiniActionChip(Icons.AutoMirrored.Filled.DirectionsRun, if (state.isSprinting) "RUN" else "Cam", if (state.isSprinting) GeigerGreen else TacticalTextMuted, "sprint_button", onToggleSprint)
                 }
-            }
-
-            // Always-accessible quick buttons (Geiger, Mochila, Mapa)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                QuickHudButton(
-                    icon = Icons.Default.Radar,
-                    label = "Geiger",
-                    accent = if (state.geigerUnlocked) GeigerGreen else TacticalTextMuted,
-                    tag = "open_geiger_button",
-                    onClick = { onOpenOverlay(ActiveOverlay.GEIGER) },
-                )
-                QuickHudButton(
-                    icon = Icons.Default.Backpack,
-                    label = "${state.usedSlots}/${state.maxSlots}",
-                    accent = Color(0xFFFF9B42),
-                    tag = "open_inventory_button",
-                    onClick = { onOpenOverlay(ActiveOverlay.INVENTORY) },
-                )
-                QuickHudButton(
-                    icon = Icons.Default.Map,
-                    label = "Mapa",
-                    accent = WaterBlue,
-                    tag = "open_map_button",
-                    onClick = { onOpenOverlay(ActiveOverlay.MAP) },
-                )
+                MiniActionChip(Icons.Default.Radar, "RAD", if (state.geigerUnlocked) GeigerGreen else TacticalTextMuted, "open_geiger_button") { onOpenOverlay(ActiveOverlay.GEIGER) }
+                MiniActionChip(Icons.Default.Backpack, "Bolsa", FoodOrange, "open_inventory_button") { onOpenOverlay(ActiveOverlay.INVENTORY) }
+                MiniActionChip(Icons.Default.Map, "Mapa", WaterBlue, "open_map_button") { onOpenOverlay(ActiveOverlay.MAP) }
             }
         }
     }
 }
 
 @Composable
-private fun QuickHudButton(
+private fun MiniActionChip(
     icon: ImageVector,
     label: String,
     accent: Color,
@@ -378,73 +578,148 @@ private fun QuickHudButton(
     Surface(
         onClick = onClick,
         color = TacticalSurface.copy(alpha = 0.9f),
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(8.dp),
         modifier = Modifier
-            .size(width = 58.dp, height = 56.dp)
-            .border(1.2.dp, accent.copy(alpha = 0.8f), RoundedCornerShape(10.dp))
+            .size(width = 48.dp, height = 48.dp)
+            .border(1.2.dp, accent.copy(alpha = 0.85f), RoundedCornerShape(8.dp))
             .testTag(tag),
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Icon(icon, contentDescription = label, tint = accent, modifier = Modifier.size(20.dp))
-            Text(label, style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = TacticalText, maxLines = 1)
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Icon(icon, label, tint = accent, modifier = Modifier.size(18.dp))
+            Text(label, style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp), color = TacticalText, maxLines = 1)
         }
     }
 }
 
 @Composable
-private fun DPad2D(onMoveInput: (Float, Float) -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        HoldPadButton(Icons.Default.KeyboardArrowUp, "Arriba", "dpad_up") { pressed -> onMoveInput(0f, if (pressed) -1f else 0f) }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            HoldPadButton(Icons.Default.KeyboardArrowLeft, "Izquierda", "dpad_left") { pressed -> onMoveInput(if (pressed) -1f else 0f, 0f) }
-            Spacer(Modifier.size(48.dp))
-            HoldPadButton(Icons.Default.KeyboardArrowRight, "Derecha", "dpad_right") { pressed -> onMoveInput(if (pressed) 1f else 0f, 0f) }
-        }
-        HoldPadButton(Icons.Default.KeyboardArrowDown, "Abajo", "dpad_down") { pressed -> onMoveInput(0f, if (pressed) 1f else 0f) }
-    }
-}
-
-@Composable
-private fun Controls3D(onMoveInput: (Float, Float) -> Unit, onTurnInput: (Float) -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        HoldPadButton(Icons.Default.KeyboardArrowUp, "Avanzar", "ctrl3d_fwd") { pressed -> onMoveInput(0f, if (pressed) -1f else 0f) }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            HoldPadButton(Icons.AutoMirrored.Filled.ArrowBack, "Girar izq", "ctrl3d_turn_left") { pressed -> onTurnInput(if (pressed) -1f else 0f) }
-            Spacer(Modifier.size(48.dp))
-            HoldPadButton(Icons.AutoMirrored.Filled.ArrowForward, "Girar der", "ctrl3d_turn_right") { pressed -> onTurnInput(if (pressed) 1f else 0f) }
-        }
-        HoldPadButton(Icons.Default.KeyboardArrowDown, "Retroceder", "ctrl3d_back") { pressed -> onMoveInput(0f, if (pressed) 1f else 0f) }
-    }
-}
-
-@Composable
-private fun HoldPadButton(
+private fun ZoomControlButton(
     icon: ImageVector,
     description: String,
+    accent: Color,
+    enabled: Boolean,
     tag: String,
-    onPressedChange: (Boolean) -> Unit,
+    onClick: () -> Unit,
 ) {
-    Box(
-        contentAlignment = Alignment.Center,
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        color = TacticalSurface.copy(alpha = if (enabled) 0.78f else 0.42f),
+        shape = RoundedCornerShape(8.dp),
         modifier = Modifier
             .size(48.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(TacticalSurface.copy(alpha = 0.85f))
-            .border(1.dp, TacticalBorder, RoundedCornerShape(10.dp))
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onPress = {
-                        onPressedChange(true)
-                        tryAwaitRelease()
-                        onPressedChange(false)
-                    }
-                )
-            }
+            .border(1.dp, (if (enabled) accent else TacticalBorder).copy(alpha = 0.72f), RoundedCornerShape(8.dp))
             .testTag(tag),
     ) {
-        Icon(icon, contentDescription = description, tint = TacticalText, modifier = Modifier.size(26.dp))
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                icon,
+                contentDescription = description,
+                tint = if (enabled) accent else TacticalTextMuted.copy(alpha = 0.5f),
+                modifier = Modifier.size(22.dp),
+            )
+        }
+    }
+}
+
+/**
+ * Translucent circular analog joystick inspired directly by the user's MiniDayZ screenshot.
+ * Supports smooth 360° movement with proportional speed in 2D and forward/back + strafe in 3D.
+ */
+@Composable
+private fun AnalogJoystick(
+    onMoveInput: (Float, Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var knobOffset by remember { mutableStateOf(Offset.Zero) }
+    var active by remember { mutableStateOf(false) }
+
+    Box(
+        modifier = modifier
+            .size(124.dp)
+            .pointerInput(Unit) {
+                val radius = size.width / 2f
+                val maxDist = radius * 0.62f
+                val deadzone = 0.08f
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    active = true
+                    fun emitFrom(pos: Offset) {
+                        val center = Offset(size.width / 2f, size.height / 2f)
+                        val delta = pos - center
+                        val dist = hypot(delta.x, delta.y)
+                        val clamped = if (dist > maxDist && dist > 0f) {
+                            Offset(delta.x / dist * maxDist, delta.y / dist * maxDist)
+                        } else {
+                            delta
+                        }
+                        knobOffset = clamped
+                        val nx = (clamped.x / maxDist).coerceIn(-1f, 1f)
+                        val ny = (clamped.y / maxDist).coerceIn(-1f, 1f)
+                        val mag = hypot(nx, ny)
+                        if (mag < deadzone) onMoveInput(0f, 0f) else onMoveInput(nx, ny)
+                    }
+                    emitFrom(down.position)
+                    down.consume()
+
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            change.consume()
+                            break
+                        }
+                        emitFrom(change.position)
+                        change.consume()
+                    }
+                    active = false
+                    knobOffset = Offset.Zero
+                    onMoveInput(0f, 0f)
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val center = Offset(size.width / 2f, size.height / 2f)
+            val outerR = size.minDimension / 2f - 4f
+            // Translucent circular base matching reference joystick
+            drawCircle(
+                color = Color(0x521C1915),
+                radius = outerR,
+                center = center,
+            )
+            // Subtle warm tan/olive outer ring (slightly brighter when actively dragged)
+            drawCircle(
+                color = Color(if (active) 0xD9B8A37E else 0xA89B876A),
+                radius = outerR,
+                center = center,
+                style = Stroke(width = 3.5f),
+            )
+            // Faint cardinal notches
+            val tickLen = 7f
+            val tickCol = Color(0x66C7B593)
+            drawLine(tickCol, Offset(center.x, center.y - outerR + 3f), Offset(center.x, center.y - outerR + tickLen + 3f), 2f)
+            drawLine(tickCol, Offset(center.x, center.y + outerR - 3f), Offset(center.x, center.y + outerR - tickLen - 3f), 2f)
+            drawLine(tickCol, Offset(center.x - outerR + 3f, center.y), Offset(center.x - outerR + tickLen + 3f, center.y), 2f)
+            drawLine(tickCol, Offset(center.x + outerR - 3f, center.y), Offset(center.x + outerR - tickLen - 3f, center.y), 2f)
+
+            // Inner dark thumb puck
+            val puckCenter = center + knobOffset
+            drawCircle(
+                color = Color(0x55000000),
+                radius = size.minDimension * 0.21f,
+                center = puckCenter + Offset(0f, 3f),
+            )
+            drawCircle(
+                color = Color(if (active) 0xB824201B else 0x8F24201B),
+                radius = size.minDimension * 0.19f,
+                center = puckCenter,
+            )
+            drawCircle(
+                color = Color(if (active) 0xCCB8A37E else 0x779B876A),
+                radius = size.minDimension * 0.19f,
+                center = puckCenter,
+                style = Stroke(width = 2.2f),
+            )
+        }
     }
 }

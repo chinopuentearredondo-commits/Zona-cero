@@ -23,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,17 +32,21 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.game.GameViewModel
 import com.example.game.model.ActiveOverlay
 import com.example.game.model.GameMode
+import com.example.ui.components.AudioSettingsOverlay
 import com.example.ui.components.BottomControlsOverlay
 import com.example.ui.components.DialogueCard
 import com.example.ui.components.GeigerOverlay
 import com.example.ui.components.Interior3DCanvas
-import com.example.ui.components.InventoryOverlay
 import com.example.ui.components.LootContainerOverlay
+import com.example.ui.components.SurvivalBackpackOverlay
 import com.example.ui.components.TacticalTopHud
 import com.example.ui.components.WaterPurifierOverlay
 import com.example.ui.components.World2DCanvas
@@ -70,9 +75,23 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun ZonaCeroApp(viewModel: GameViewModel = viewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    // Pause wind/battle music & SFX when the app moves to background
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> viewModel.onAppPause()
+                Lifecycle.Event.ON_RESUME -> viewModel.onAppResume()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     // Proper back navigation for modals, 3D interiors, and sub-screens
-    BackHandler(enabled = state.mode != GameMode.TITLE) {
+    BackHandler(enabled = state.mode != GameMode.TITLE || state.activeOverlay != ActiveOverlay.NONE) {
         when {
             state.dialogueQueue.isNotEmpty() -> viewModel.advanceDialogue()
             state.activeOverlay != ActiveOverlay.NONE -> viewModel.closeOverlay()
@@ -87,63 +106,62 @@ private fun ZonaCeroApp(viewModel: GameViewModel = viewModel()) {
                 hasSavedGame = state.hasSavedGame,
                 onNewGame = viewModel::startNewGame,
                 onContinue = viewModel::continueSavedGame,
+                onOpenSettings = { viewModel.openOverlay(ActiveOverlay.SETTINGS) },
             )
 
             GameMode.PLAYING_2D, GameMode.PLAYING_3D -> {
-                // Full-bleed game world (2D pixel-art overworld OR 3D first-person room)
+                // Full-bleed game world (2D pixel-art overworld OR decorated 3D first-person room)
                 if (state.mode == GameMode.PLAYING_2D) {
-                    World2DCanvas(state = state, worldGrid = viewModel.worldGrid)
+                    World2DCanvas(
+                        state = state,
+                        worldGrid = viewModel.worldGrid,
+                        onTapWorld = viewModel::triggerContextualAction,
+                    )
                 } else {
                     val room = state.interiorRooms[state.currentInteriorId]
                     if (room != null) {
-                        Interior3DCanvas(state = state, room = room)
-                    }
-                }
-
-                // Top tactical status HUD
-                TacticalTopHud(
-                    state = state,
-                    onToggleSound = viewModel::toggleSound,
-                    onReturnTitle = viewModel::returnToTitle,
-                    modifier = Modifier.align(Alignment.TopCenter),
-                )
-
-                // Active interior title chip in 3D mode
-                if (state.mode == GameMode.PLAYING_3D) {
-                    val roomTitle = state.interiorRooms[state.currentInteriorId]?.title.orEmpty()
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(top = 112.dp)
-                            .background(Color(0xB8141B20), RoundedCornerShape(6.dp))
-                            .border(1.dp, GeigerGreen.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                    ) {
-                        Text(
-                            text = "VISTA 3D · $roomTitle",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = GeigerGreen,
+                        Interior3DCanvas(
+                            state = state,
+                            room = room,
+                            onDragTurn = viewModel::addTurnDelta,
+                            onTapInteract = viewModel::triggerContextualAction,
                         )
                     }
                 }
 
-                // Bottom touch controls OR active dialogue card
+                // Top horizontal HUD (Radiation meter + vitals + zoom + / - + circular minimap radar)
+                TacticalTopHud(
+                    state = state,
+                    worldGrid = viewModel.worldGrid,
+                    onToggleSound = viewModel::toggleSound,
+                    onOpenSettings = { viewModel.openOverlay(ActiveOverlay.SETTINGS) },
+                    onReturnTitle = viewModel::returnToTitle,
+                    onOpenMap = { viewModel.openOverlay(ActiveOverlay.MAP) },
+                    onOpenGeiger = { viewModel.openOverlay(ActiveOverlay.GEIGER) },
+                    onOpenInventory = { viewModel.openOverlay(ActiveOverlay.INVENTORY) },
+                    onZoomIn = viewModel::zoomIn2D,
+                    onZoomOut = viewModel::zoomOut2D,
+                    modifier = Modifier.align(Alignment.TopCenter),
+                )
+
+                // Bottom horizontal controls (Circular joystick, Max card, 1-6 hotbar, action buttons) OR dialogue
                 if (state.dialogueQueue.isNotEmpty()) {
                     DialogueCard(
                         line = state.dialogueQueue.first(),
                         onNext = viewModel::advanceDialogue,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .padding(bottom = 26.dp),
+                            .padding(bottom = 14.dp),
                     )
                 } else {
                     BottomControlsOverlay(
                         state = state,
                         onMoveInput = viewModel::setMoveInput,
-                        onTurnInput = viewModel::setTurnInput,
                         onActionClick = viewModel::triggerContextualAction,
                         onOpenOverlay = viewModel::openOverlay,
                         onToggleFlashlight = viewModel::toggleFlashlight,
+                        onToggleSprint = viewModel::toggleSprint,
+                        onHotbarClick = viewModel::useOrEquipItem,
                         onExit3D = viewModel::exitInterior,
                         modifier = Modifier.align(Alignment.BottomCenter),
                     )
@@ -163,7 +181,7 @@ private fun ZonaCeroApp(viewModel: GameViewModel = viewModel()) {
                         onRefillCanteen = viewModel::refillMilitaryCanteen,
                         onDismiss = viewModel::closeOverlay,
                     )
-                    ActiveOverlay.INVENTORY -> InventoryOverlay(
+                    ActiveOverlay.INVENTORY -> SurvivalBackpackOverlay(
                         state = state,
                         onUseOrEquip = viewModel::useOrEquipItem,
                         onDrop = viewModel::dropItem,
@@ -180,6 +198,7 @@ private fun ZonaCeroApp(viewModel: GameViewModel = viewModel()) {
                         onTakeAll = viewModel::takeAllLoot,
                         onDismiss = viewModel::closeOverlay,
                     )
+                    ActiveOverlay.SETTINGS -> Unit // Rendered globally below so it works from Title too
                     ActiveOverlay.NONE -> Unit
                 }
             }
@@ -228,6 +247,18 @@ private fun ZonaCeroApp(viewModel: GameViewModel = viewModel()) {
                     }
                 }
             }
+        }
+
+        // Global audio settings modal (accessible from TitleScreen and in-game HUD)
+        if (state.activeOverlay == ActiveOverlay.SETTINGS) {
+            AudioSettingsOverlay(
+                settings = state.audioSettings,
+                onUpdateSettings = viewModel::updateAudioSettings,
+                onResetDefaults = viewModel::resetAudioSettings,
+                onPreviewSfx = viewModel::previewSfx,
+                onPreviewGeiger = viewModel::previewGeiger,
+                onDismiss = viewModel::closeOverlay,
+            )
         }
     }
 }

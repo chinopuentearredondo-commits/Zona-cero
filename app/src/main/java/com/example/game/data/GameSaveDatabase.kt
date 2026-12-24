@@ -66,36 +66,41 @@ abstract class ZonaCeroDatabase : RoomDatabase() {
     }
 }
 
-/** Serializable snapshot persisted locally inside Room. */
+/**
+ * Serializable snapshot persisted locally inside Room.
+ * Every field carries a default value so future updates that add fields can still
+ * deserialize older player saves without wiping progress.
+ */
 data class SavedGameSnapshot(
-    val playerX: Float,
-    val playerY: Float,
-    val health: Float,
-    val food: Float,
-    val thirst: Float,
-    val energy: Float,
-    val radTotalMSv: Float,
-    val currentRegion: RegionId,
-    val isRaining: Boolean,
-    val conditions: List<ConditionType>,
-    val buffs: List<ActiveBuff>,
-    val isFlashlightOn: Boolean,
-    val maxStatus: MaxStatus,
-    val maxX: Float,
-    val maxY: Float,
-    val heardPuppyCry: Boolean,
-    val tutorialStep: Int,
-    val missionText: String,
-    val radioVisited: Boolean,
-    val geigerUnlocked: Boolean,
-    val keysCount: Int,
-    val ropeUsedLedges: List<String>,
-    val inventory: List<InventoryItem>,
-    val equipped: Map<String, String>,
-    val revealedCells: List<Int>,
-    val hiddenKeys: List<HiddenKeySpot>,
-    val lockables: Map<String, LockedDoorOrTrunk>,
-    val interiorRooms: Map<String, InteriorRoom>,
+    val schemaVersion: Int = 1,
+    val playerX: Float = 7.5f,
+    val playerY: Float = 8.5f,
+    val health: Float = 100f,
+    val food: Float = 85f,
+    val thirst: Float = 80f,
+    val energy: Float = 92f,
+    val radTotalMSv: Float = 0f,
+    val currentRegion: RegionId = RegionId.PUEBLO,
+    val isRaining: Boolean = false,
+    val conditions: List<ConditionType> = emptyList(),
+    val buffs: List<ActiveBuff> = emptyList(),
+    val isFlashlightOn: Boolean = true,
+    val maxStatus: MaxStatus = MaxStatus.UNFOUND,
+    val maxX: Float = 6.5f,
+    val maxY: Float = 8.5f,
+    val heardPuppyCry: Boolean = false,
+    val tutorialStep: Int = 0,
+    val missionText: String = "",
+    val radioVisited: Boolean = false,
+    val geigerUnlocked: Boolean = false,
+    val keysCount: Int = 0,
+    val ropeUsedLedges: List<String> = emptyList(),
+    val inventory: List<InventoryItem> = emptyList(),
+    val equipped: Map<String, String> = emptyMap(),
+    val revealedCells: List<Int> = emptyList(),
+    val hiddenKeys: List<HiddenKeySpot> = emptyList(),
+    val lockables: Map<String, LockedDoorOrTrunk> = emptyMap(),
+    val interiorRooms: Map<String, InteriorRoom> = emptyMap(),
 )
 
 class GameSaveRepository(context: Context) {

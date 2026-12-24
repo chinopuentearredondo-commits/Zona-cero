@@ -2,6 +2,7 @@ package com.example.game.model
 
 import androidx.annotation.DrawableRes
 import androidx.compose.ui.graphics.Color
+import com.example.game.audio.AudioSettings
 import com.example.ui.theme.RarityBlue
 import com.example.ui.theme.RarityGray
 import com.example.ui.theme.RarityGreen
@@ -80,6 +81,12 @@ enum class TileType(val walkable: Boolean = true, val isWater: Boolean = false) 
     POT(false),
     CAMP_TENT(false),
     RADIO_TOWER(false),
+    BUS_LEFT(false),
+    BUS_RIGHT(false),
+    GAS_PUMP(false),
+    POWER_POLE(false),
+    STUMP(true),
+    STALL(false),
 }
 
 enum class GameMode {
@@ -96,6 +103,7 @@ enum class ActiveOverlay {
     MAP,
     WATER_PURIFIER,
     LOOT_CONTAINER,
+    SETTINGS,
 }
 
 enum class BuffType(val label: String) {
@@ -253,6 +261,7 @@ data class GameUiState(
     val hasSavedGame: Boolean = false,
     val activeOverlay: ActiveOverlay = ActiveOverlay.NONE,
     val soundEnabled: Boolean = true,
+    val audioSettings: AudioSettings = AudioSettings(),
 
     // Player stats
     val playerX: Float = 7.5f,
@@ -260,7 +269,9 @@ data class GameUiState(
     val playerFacingX: Float = 0f,
     val playerFacingY: Float = 1f,
     val playerMoving: Boolean = false,
+    val isSprinting: Boolean = false,
     val walkAnimTime: Float = 0f,
+    val worldZoom: Float = 0.90f,
 
     val health: Float = 100f,
     val food: Float = 85f,

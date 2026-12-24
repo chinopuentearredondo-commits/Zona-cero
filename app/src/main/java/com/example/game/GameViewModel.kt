@@ -4,7 +4,11 @@ import android.app.Application
 import androidx.compose.ui.graphics.toArgb
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.game.audio.GeigerFeedback
+import com.example.game.audio.AudioSettings
+import com.example.game.audio.AudioSettingsStore
+import com.example.game.audio.FootstepSurface
+import com.example.game.audio.SoundEffect
+import com.example.game.audio.ZonaCeroAudioEngine
 import com.example.game.data.GameSaveRepository
 import com.example.game.data.ItemCatalog
 import com.example.game.data.SavedGameSnapshot
@@ -42,11 +46,16 @@ import kotlin.random.Random
 class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     private val saveRepo = GameSaveRepository(application)
-    private val geigerFeedback = GeigerFeedback(application)
+    private val audioStore = AudioSettingsStore(application)
+    private val audioEngine = ZonaCeroAudioEngine(application)
 
     val worldGrid: Array<Array<TileType>> = WorldMapData.buildWorldGrid()
 
-    private val _uiState = MutableStateFlow(GameUiState())
+    private val _uiState = MutableStateFlow(
+        audioStore.load().let { savedAudio ->
+            GameUiState(soundEnabled = savedAudio.masterEnabled, audioSettings = savedAudio)
+        }
+    )
     val uiState: StateFlow<GameUiState> = _uiState.asStateFlow()
 
     // Continuous input vectors from touch controls
@@ -57,9 +66,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private var survivalTickAccum = 0f
     private var geigerTickAccum = 0f
     private var autosaveAccum = 0f
+    private var footstepAccum = 0f
     private var rainCountdownSec = 85
+    private var doorCooldownSec = 0f
 
     init {
+        audioEngine.updateSettings(_uiState.value.audioSettings)
+        syncAmbience(_uiState.value)
         viewModelScope.launch {
             saveRepo.saveFlow.collect { saved ->
                 _uiState.update { it.copy(hasSavedGame = saved != null) }
@@ -70,7 +83,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         super.onCleared()
-        geigerFeedback.release()
+        audioEngine.release()
+    }
+
+    fun onAppPause() {
+        audioEngine.pause()
+    }
+
+    fun onAppResume() {
+        audioEngine.resume()
+        syncAmbience(_uiState.value)
     }
 
     fun setMoveInput(x: Float, y: Float) {
@@ -82,11 +104,70 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         turnInput = t.coerceIn(-1f, 1f)
     }
 
+    fun addTurnDelta(deltaRadians: Float) {
+        _uiState.update { state ->
+            if (state.mode != GameMode.PLAYING_3D) return@update state
+            state.copy(interiorAngle = state.interiorAngle + deltaRadians)
+        }
+    }
+
+    fun toggleSprint() {
+        _uiState.update { it.copy(isSprinting = !it.isSprinting) }
+        audioEngine.play(SoundEffect.UI_CLICK, volumeScale = 0.65f)
+    }
+
+    fun zoomIn2D() {
+        _uiState.update { state ->
+            val next = ZOOM_STEPS.firstOrNull { it > state.worldZoom + 0.01f } ?: ZOOM_STEPS.last()
+            state.copy(worldZoom = next)
+        }
+        audioEngine.play(SoundEffect.UI_CLICK, volumeScale = 0.55f, pitchJitter = 0.02f)
+    }
+
+    fun zoomOut2D() {
+        _uiState.update { state ->
+            val prev = ZOOM_STEPS.lastOrNull { it < state.worldZoom - 0.01f } ?: ZOOM_STEPS.first()
+            state.copy(worldZoom = prev)
+        }
+        audioEngine.play(SoundEffect.UI_CLICK, volumeScale = 0.55f, pitchJitter = 0.02f)
+    }
+
+    companion object {
+        val ZOOM_STEPS = listOf(0.58f, 0.72f, 0.90f, 1.12f, 1.38f)
+    }
+
     fun toggleSound() {
-        _uiState.update { it.copy(soundEnabled = !it.soundEnabled) }
+        val next = _uiState.value.audioSettings.let { it.copy(masterEnabled = !it.masterEnabled) }
+        updateAudioSettings(next)
+    }
+
+    fun updateAudioSettings(newSettings: AudioSettings) {
+        audioStore.save(newSettings)
+        audioEngine.updateSettings(newSettings)
+        _uiState.update {
+            it.copy(
+                audioSettings = newSettings,
+                soundEnabled = newSettings.masterEnabled,
+            )
+        }
+        syncAmbience(_uiState.value)
+    }
+
+    fun resetAudioSettings() {
+        updateAudioSettings(AudioSettings())
+        audioEngine.play(SoundEffect.UI_CLICK, volumeScale = 0.85f)
+    }
+
+    fun previewSfx() {
+        audioEngine.play(SoundEffect.LOOT_PICKUP, volumeScale = 0.95f)
+    }
+
+    fun previewGeiger() {
+        audioEngine.tickGeiger(0.85f)
     }
 
     fun toggleFlashlight() {
+        var clicked = false
         _uiState.update { state ->
             val flUid = state.equipped[EquipSlot.FLASHLIGHT]
             val flItem = state.inventory.find { it.uid == flUid }
@@ -97,13 +178,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 showNoticeImmediate("Sin pilas. Usa Pilas AA para recargar.", 0xFFE5484D)
                 state
             } else {
+                clicked = true
                 state.copy(isFlashlightOn = !state.isFlashlightOn)
             }
         }
+        if (clicked) audioEngine.play(SoundEffect.FLASHLIGHT_CLICK)
     }
 
     fun openOverlay(overlay: ActiveOverlay) {
         _uiState.update { it.copy(activeOverlay = overlay) }
+        audioEngine.play(SoundEffect.UI_CLICK, volumeScale = 0.70f)
     }
 
     fun closeOverlay() {
@@ -115,6 +199,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 activeLootItems = emptyList(),
             )
         }
+        audioEngine.play(SoundEffect.UI_CLICK, volumeScale = 0.55f)
     }
 
     fun startNewGame() {
@@ -131,9 +216,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         )
         val revealed = revealAround(emptySet(), 7, 8, radius = 4)
         val initialRooms = WorldMapData.buildInteriors()
+        val currentAudio = _uiState.value.audioSettings
         val state = GameUiState(
             mode = GameMode.PLAYING_2D,
             hasSavedGame = true,
+            soundEnabled = currentAudio.masterEnabled,
+            audioSettings = currentAudio,
             playerX = 7.5f,
             playerY = 8.5f,
             maxX = 6.5f,
@@ -163,6 +251,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             ),
         )
         _uiState.value = recalcDerived(state)
+        syncAmbience(_uiState.value)
+        audioEngine.play(SoundEffect.UI_CLICK, volumeScale = 0.85f)
         persistSave()
     }
 
@@ -172,9 +262,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 startNewGame()
                 return@launch
             }
+            val currentAudio = _uiState.value.audioSettings
             val restored = GameUiState(
                 mode = GameMode.PLAYING_2D,
                 hasSavedGame = true,
+                soundEnabled = currentAudio.masterEnabled,
+                audioSettings = currentAudio,
                 playerX = snap.playerX,
                 playerY = snap.playerY,
                 health = snap.health,
@@ -205,12 +298,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 interiorRooms = snap.interiorRooms.ifEmpty { WorldMapData.buildInteriors() },
             )
             _uiState.value = recalcDerived(restored)
+            syncAmbience(_uiState.value)
+            audioEngine.play(SoundEffect.UI_CLICK, volumeScale = 0.85f)
         }
     }
 
     fun returnToTitle() {
         persistSave()
         _uiState.update { it.copy(mode = GameMode.TITLE, activeOverlay = ActiveOverlay.NONE) }
+        syncAmbience(_uiState.value)
+        audioEngine.play(SoundEffect.UI_CLICK, volumeScale = 0.65f)
     }
 
     fun advanceDialogue() {
@@ -218,6 +315,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             val rest = if (state.dialogueQueue.isNotEmpty()) state.dialogueQueue.drop(1) else emptyList()
             state.copy(dialogueQueue = rest)
         }
+        audioEngine.play(SoundEffect.UI_CLICK, volumeScale = 0.50f)
     }
 
     private fun startGameLoop() {
@@ -266,12 +364,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
                 // Geiger click pulse frequency proportional to live µSv/h
                 val s = _uiState.value
+                syncAmbience(s)
                 if (s.geigerUnlocked && s.currentRadMicroSv > 0.25f) {
                     val rate = (0.35f + s.currentRadMicroSv * 0.28f).coerceAtMost(4.5f)
                     geigerTickAccum += dt * rate
                     if (geigerTickAccum >= 1f) {
                         geigerTickAccum = 0f
-                        geigerFeedback.tickGeiger((s.currentRadMicroSv / 10f).coerceIn(0.1f, 1f), s.soundEnabled)
+                        audioEngine.tickGeiger((s.currentRadMicroSv / 10f).coerceIn(0.1f, 1f))
                     }
                 }
 
@@ -287,7 +386,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun stepWorld2D(dt: Float) {
         _uiState.update { state ->
+            if (doorCooldownSec > 0f) doorCooldownSec = (doorCooldownSec - dt).coerceAtLeast(0f)
             val speedBoost = if (state.hasBuff(BuffType.STIM_SPEED)) 1.45f else 1f
+            val sprintMod = if (state.isSprinting) 1.5f else 1f
             val energyMod = when {
                 state.hasBuff(BuffType.ENERGY_BOOST) -> 1.18f
                 state.hasBuff(BuffType.ENERGY_CRASH) -> 0.72f
@@ -299,7 +400,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             val onMud = worldGrid[ty][tx] == TileType.MUD
             val hasBoots = state.hasEquippedItem("botas_trabajo")
             val mudMod = if (onMud && !hasBoots) 0.58f else 1f
-            val speed = 4.1f * speedBoost * energyMod * limpMod * mudMod
+            val speed = 4.1f * speedBoost * sprintMod * energyMod * limpMod * mudMod
 
             val moving = abs(moveInputX) > 0.1f || abs(moveInputY) > 0.1f
             var nx = state.playerX
@@ -364,11 +465,73 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     text = "*¡Giii... giii!* ... Se escucha un perrito llorando dentro de esta casa. ¡Y también unos chillidos extraños!",
                     portrait = PortraitType.MAX,
                 )
-                geigerFeedback.playAlert(state.soundEnabled)
+                audioEngine.play(SoundEffect.MAX_WHIMPER, volumeScale = 0.85f)
             }
 
             val contextual = computeContextual2D(state.copy(playerX = nx, playerY = ny))
             val hasRadLoot = state.hasEquippedItem("geiger_mejorado") && hasNearbyRadioactiveLoot(nx, ny, state)
+
+            // Surface-aware footsteps while walking/sprinting outdoors
+            if (moving && (nx != state.playerX || ny != state.playerY)) {
+                val limpSlow = ConditionType.LIMPING in state.conditions && !state.hasBuff(BuffType.PAINKILLER)
+                val cadence = when {
+                    limpSlow -> 2.0f
+                    state.isSprinting -> 3.65f
+                    else -> 2.55f
+                }
+                footstepAccum += dt * cadence
+                if (footstepAccum >= 1f) {
+                    footstepAccum -= 1f
+                    audioEngine.playFootstep(surfaceForTile(worldGrid[cellY][cellX]), state.isSprinting)
+                }
+            } else {
+                footstepAccum = footstepAccum.coerceAtMost(0.75f)
+            }
+
+            // Auto-enter open house door smoothly when walking directly into it
+            if (doorCooldownSec <= 0f && worldGrid[cellY][cellX] == TileType.DOOR_OPEN) {
+                val autoInterior = WorldMapData.unlockedDoorEntrances[cellX to cellY]
+                if (autoInterior != null) {
+                    val room = state.interiorRooms[autoInterior]
+                    if (room != null) {
+                        doorCooldownSec = 1.4f
+                        moveInputX = 0f
+                        moveInputY = 0f
+                        turnInput = 0f
+                        footstepAccum = 0f
+                        audioEngine.play(SoundEffect.DOOR_ENTER)
+                        val isMaxIntro = room.isMaxHouse && state.maxStatus != MaxStatus.FOLLOWING && room.rats.isNotEmpty()
+                        if (isMaxIntro) {
+                            audioEngine.play(SoundEffect.MAX_WHIMPER, volumeScale = 0.80f)
+                        }
+                        val introDialogue = if (isMaxIntro) {
+                            dialogue + DialogueLine(
+                                speaker = "Tú",
+                                text = "¡Ratas mutadas del tamaño de un gato adulto están rodeando a ese perrito! Debo ahuyentarlas o golpearlas.",
+                                portrait = PortraitType.PLAYER,
+                            )
+                        } else dialogue
+                        return@update recalcDerived(
+                            state.copy(
+                                mode = GameMode.PLAYING_3D,
+                                currentInteriorId = autoInterior,
+                                interiorX = room.width / 2f,
+                                interiorY = room.height - 1.15f,
+                                interiorAngle = -Math.PI.toFloat() / 2f,
+                                playerX = nx,
+                                playerY = ny,
+                                currentRegion = region,
+                                revealedCells = revealed,
+                                maxStatus = maxStat,
+                                heardPuppyCry = heardCry,
+                                tutorialStep = step,
+                                missionText = mission,
+                                dialogueQueue = introDialogue,
+                            )
+                        )
+                    }
+                }
+            }
 
             recalcDerived(
                 state.copy(
@@ -377,7 +540,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     playerFacingX = fx,
                     playerFacingY = fy,
                     playerMoving = moving,
-                    walkAnimTime = if (moving) state.walkAnimTime + dt * 9f else state.walkAnimTime,
+                    walkAnimTime = if (moving) state.walkAnimTime + dt * (if (state.isSprinting) 12.5f else 9f) else state.walkAnimTime,
                     currentRegion = region,
                     revealedCells = revealed,
                     maxX = mx,
@@ -413,6 +576,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 val margin = 0.55f
                 if (nx + dx in margin..(room.width - margin)) nx += dx
                 if (ny + dy in margin..(room.height - margin)) ny += dy
+                if (nx != state.interiorX || ny != state.interiorY) {
+                    footstepAccum += dt * 2.25f
+                    if (footstepAccum >= 1f) {
+                        footstepAccum -= 1f
+                        audioEngine.playFootstep(FootstepSurface.WOOD, sprinting = false)
+                    }
+                }
+            } else {
+                footstepAccum = footstepAccum.coerceAtMost(0.70f)
             }
 
             // Slight flashlight battery drain while inside & on
@@ -555,6 +727,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         waterSourceIsSafe = safe,
                     )
                 }
+                audioEngine.play(SoundEffect.WATER_FILL, volumeScale = 0.45f)
             }
             "LOOT_CAMP" -> lootCampTent(action.worldX, action.worldY)
             "USE_ROPE_LEDGE" -> useRopeOnLedge(action.targetId)
@@ -592,13 +765,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 activeOverlay = ActiveOverlay.GEIGER,
             )
         }
-        geigerFeedback.playAlert(_uiState.value.soundEnabled)
+        audioEngine.play(SoundEffect.RADIO_STATIC)
         persistSave()
     }
 
     private fun collectHiddenKey(keySpotId: String) {
+        var foundKey = false
         _uiState.update { state ->
             val spot = state.hiddenKeys.find { it.id == keySpotId && !it.found } ?: return@update state
+            foundKey = true
             val updatedSpots = state.hiddenKeys.map { if (it.id == keySpotId) it.copy(found = true) else it }
             val newKeyItem = WorldMapData.item("llave_oxidada")
             val nextInv = state.inventory + newKeyItem
@@ -614,19 +789,23 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 )
             )
         }
-        geigerFeedback.playAlert(_uiState.value.soundEnabled)
+        if (foundKey) audioEngine.play(SoundEffect.LOOT_METAL)
         persistSave()
     }
 
     private fun unlockDoorOrTrunk(id: String) {
+        var unlockedNow = false
+        var failedLocked = false
         _uiState.update { state ->
             val lockable = state.lockables[id] ?: return@update state
             if (lockable.unlocked) return@update state
             val keyIndex = state.inventory.indexOfFirst { it.itemId == "llave_oxidada" }
             if (keyIndex < 0) {
+                failedLocked = true
                 showNoticeImmediate("Necesitas una llave oculta (búscala en piedras, césped o macetas).", 0xFFF5A623)
                 return@update state
             }
+            unlockedNow = true
             val nextInv = state.inventory.toMutableList().apply { removeAt(keyIndex) }
             val updatedLock = lockable.copy(unlocked = true)
             showNoticeImmediate("¡${lockable.label} desbloqueado!", 0xFF7CFF5A)
@@ -638,7 +817,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 )
             )
         }
-        geigerFeedback.playAlert(_uiState.value.soundEnabled)
+        if (unlockedNow) audioEngine.play(SoundEffect.DOOR_UNLOCK)
+        else if (failedLocked) audioEngine.play(SoundEffect.DOOR_LOCKED)
         persistSave()
     }
 
@@ -658,10 +838,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 activeLootTitle = trunk.label,
             )
         }
+        audioEngine.play(SoundEffect.CONTAINER_OPEN)
     }
 
     private fun lootCampTent(wx: Int, wy: Int) {
         val spot = WorldMapData.campLootSpots[wx to wy] ?: return
+        var addedCount = 0
         _uiState.update { state ->
             var added = 0
             val nextInv = state.inventory.toMutableList()
@@ -671,6 +853,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     added++
                 }
             }
+            addedCount = added
             if (added == 0) {
                 showNoticeImmediate("Ya saqueaste ${spot.first} o no tienes espacio.", 0xFFF5A623)
                 state
@@ -679,16 +862,19 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 recalcDerived(state.copy(inventory = nextInv))
             }
         }
+        if (addedCount > 0) audioEngine.play(SoundEffect.LOOT_PICKUP)
         persistSave()
     }
 
     private fun useRopeOnLedge(ledgeId: String) {
+        var used = false
         _uiState.update { state ->
             val ropeIdx = state.inventory.indexOfFirst { it.itemId == "cuerda" && it.usesRemaining > 0 }
             if (ropeIdx < 0) {
                 showNoticeImmediate("Necesitas una Cuerda para bajar/subir este saliente.", 0xFFF5A623)
                 return@update state
             }
+            used = true
             val nextInv = state.inventory.toMutableList()
             val rope = nextInv[ropeIdx]
             if (rope.usesRemaining <= 1) nextInv.removeAt(ropeIdx)
@@ -696,13 +882,20 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             showNoticeImmediate("Usaste la cuerda. ¡Ya puedes explorar el campamento de montaña!", 0xFF7CFF5A)
             recalcDerived(state.copy(inventory = nextInv, ropeUsedLedges = state.ropeUsedLedges + ledgeId))
         }
+        if (used) audioEngine.play(SoundEffect.ROPE_USE)
         persistSave()
     }
 
     fun enterInterior(interiorId: String) {
         val room = _uiState.value.interiorRooms[interiorId] ?: return
+        moveInputX = 0f
+        moveInputY = 0f
+        turnInput = 0f
+        footstepAccum = 0f
+        audioEngine.play(SoundEffect.DOOR_ENTER)
+        val isMaxIntro = room.isMaxHouse && _uiState.value.maxStatus != MaxStatus.FOLLOWING && room.rats.isNotEmpty()
+        if (isMaxIntro) audioEngine.play(SoundEffect.MAX_WHIMPER, volumeScale = 0.80f)
         _uiState.update { state ->
-            val isMaxIntro = room.isMaxHouse && state.maxStatus != MaxStatus.FOLLOWING && room.rats.isNotEmpty()
             val introDialogue = if (isMaxIntro) {
                 listOf(
                     DialogueLine(
@@ -721,19 +914,24 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 dialogueQueue = state.dialogueQueue + introDialogue,
             )
         }
+        syncAmbience(_uiState.value)
     }
 
     fun exitInterior() {
+        doorCooldownSec = 1.6f
+        footstepAccum = 0f
+        audioEngine.play(SoundEffect.DOOR_EXIT)
         _uiState.update { state ->
             val room = state.interiorRooms[state.currentInteriorId] ?: return@update state
             state.copy(
                 mode = GameMode.PLAYING_2D,
                 currentInteriorId = null,
                 playerX = room.exitWorldX + 0.5f,
-                playerY = room.exitWorldY + 0.5f,
+                playerY = room.exitWorldY + 0.65f,
                 activeOverlay = ActiveOverlay.NONE,
             )
         }
+        syncAmbience(_uiState.value)
         persistSave()
     }
 
@@ -757,15 +955,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 activeLootTitle = container.label,
             )
         }
+        audioEngine.play(SoundEffect.CONTAINER_OPEN)
     }
 
     fun takeLootItem(itemUid: String) {
+        var tookItemId: String? = null
         _uiState.update { state ->
             if (state.usedSlots >= state.maxSlots) {
                 showNoticeImmediate("Mochila llena (${state.usedSlots}/${state.maxSlots}). Equipa una mochila más grande o tira algo.", 0xFFE5484D)
                 return@update state
             }
             val target = state.activeLootItems.find { it.uid == itemUid } ?: return@update state
+            tookItemId = target.itemId
             val remaining = state.activeLootItems.filterNot { it.uid == itemUid }
             val nextInv = state.inventory + target
             val def = ItemCatalog.get(target.itemId)
@@ -798,10 +999,17 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 )
             )
         }
+        tookItemId?.let { id ->
+            val metallic = id.contains("llave") || id.contains("lata") || id.contains("atun") ||
+                id.contains("cuchillo") || id.contains("navaja") || id.contains("pilas") ||
+                id.contains("cantimplora") || id.contains("geiger")
+            audioEngine.play(if (metallic) SoundEffect.LOOT_METAL else SoundEffect.LOOT_PICKUP)
+        }
         persistSave()
     }
 
     fun takeAllLoot() {
+        var tookCountOut = 0
         _uiState.update { state ->
             val nextInv = state.inventory.toMutableList()
             val leftover = mutableListOf<InventoryItem>()
@@ -814,6 +1022,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     leftover.add(item)
                 }
             }
+            tookCountOut = tookCount
             var rooms = state.interiorRooms
             var locks = state.lockables
             if (state.activeLootContainerId != null && state.currentInteriorId != null) {
@@ -842,13 +1051,17 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 )
             )
         }
+        if (tookCountOut > 0) audioEngine.play(SoundEffect.LOOT_PICKUP)
         persistSave()
     }
 
     fun attackNearestRat() {
+        var attacked = false
+        var brokeWeapon = false
         _uiState.update { state ->
             val room = state.interiorRooms[state.currentInteriorId] ?: return@update state
             if (room.rats.isEmpty()) return@update state
+            attacked = true
             val weaponUid = state.equipped[EquipSlot.WEAPON]
             val weaponItem = state.inventory.find { it.uid == weaponUid }
             val weaponDef = weaponItem?.let { ItemCatalog.get(it.itemId) }
@@ -873,6 +1086,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             var nextEquip = state.equipped
             if (weaponItem != null) {
                 if (weaponItem.usesRemaining <= 1) {
+                    brokeWeapon = true
                     nextInv = nextInv.filterNot { it.uid == weaponItem.uid }
                     nextEquip = nextEquip - EquipSlot.WEAPON
                     showNoticeImmediate("Se rompió tu ${weaponDef?.name}.", 0xFFE5484D)
@@ -899,20 +1113,28 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 )
             )
         }
-        geigerFeedback.tickGeiger(0.9f, _uiState.value.soundEnabled)
+        if (attacked) {
+            audioEngine.play(SoundEffect.ATTACK_SWING, volumeScale = 0.85f)
+            audioEngine.play(SoundEffect.RAT_HIT, volumeScale = 0.95f)
+            if (brokeWeapon) audioEngine.play(SoundEffect.WEAPON_BREAK, volumeScale = 0.95f)
+        }
+        syncAmbience(_uiState.value)
     }
 
     fun scareRatsWithFlashlight() {
+        var scared = false
         _uiState.update { state ->
             val room = state.interiorRooms[state.currentInteriorId] ?: return@update state
             if (!state.hasEquippedItem("linterna_potente")) return@update state
+            scared = true
             showNoticeImmediate("¡El haz potente espantó a las ratas mutadas!", 0xFF7CFF5A)
             state.copy(
                 flashlightBurstAnim = 1f,
                 interiorRooms = state.interiorRooms + (room.id to room.copy(rats = emptyList())),
             )
         }
-        geigerFeedback.playAlert(_uiState.value.soundEnabled)
+        if (scared) audioEngine.play(SoundEffect.FLASHLIGHT_BURST)
+        syncAmbience(_uiState.value)
     }
 
     private fun rescueMaxDialogue() {
@@ -937,18 +1159,20 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 ),
             )
         }
-        geigerFeedback.playAlert(_uiState.value.soundEnabled)
+        audioEngine.play(SoundEffect.MAX_BARK, volumeScale = 0.95f)
         persistSave()
     }
 
     // ==================== WATER & PURIFIER ====================
     fun fillEmptyBottle() {
+        var filled = false
         _uiState.update { state ->
             val emptyIdx = state.inventory.indexOfFirst { it.itemId == "botella_vacia" }
             if (emptyIdx < 0) {
                 showNoticeImmediate("No tienes botellas vacías en la mochila.", 0xFFF5A623)
                 return@update state
             }
+            filled = true
             val nextInv = state.inventory.toMutableList()
             val resultId = if (state.waterSourceIsSafe) "agua_purificada" else "agua_contaminada"
             nextInv[emptyIdx] = WorldMapData.item(resultId)
@@ -959,10 +1183,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             )
             recalcDerived(state.copy(inventory = nextInv))
         }
+        if (filled) audioEngine.play(SoundEffect.WATER_FILL)
         persistSave()
     }
 
     fun purifyWithPortableFilter() {
+        var purified = false
         _uiState.update { state ->
             val filterIdx = state.inventory.indexOfFirst { it.itemId == "purificador_portatil" && it.usesRemaining > 0 }
             if (filterIdx < 0) {
@@ -974,6 +1200,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 showNoticeImmediate("Necesitas una Botella Vacía o Agua Contaminada.", 0xFFF5A623)
                 return@update state
             }
+            purified = true
             val nextInv = state.inventory.toMutableList()
             nextInv[bottleIdx] = WorldMapData.item("agua_purificada")
             val filter = nextInv[filterIdx]
@@ -987,10 +1214,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
             recalcDerived(state.copy(inventory = nextInv))
         }
+        if (purified) audioEngine.play(SoundEffect.WATER_PURIFY)
         persistSave()
     }
 
     fun purifyWithTablet() {
+        var fizzed = false
         _uiState.update { state ->
             val tabIdx = state.inventory.indexOfFirst { it.itemId == "tabletas_purificadoras" && it.usesRemaining > 0 }
             if (tabIdx < 0) {
@@ -1002,6 +1231,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 showNoticeImmediate("No hay agua para purificar.", 0xFFF5A623)
                 return@update state
             }
+            fizzed = true
             val nextInv = state.inventory.toMutableList()
             nextInv[dirtyIdx] = WorldMapData.item("agua_purificada")
             val tab = nextInv[tabIdx]
@@ -1010,10 +1240,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             showNoticeImmediate("Tableta aplicada: ¡1 Agua Purificada lista!", 0xFF4FB3FF)
             recalcDerived(state.copy(inventory = nextInv))
         }
+        if (fizzed) audioEngine.play(SoundEffect.WATER_FIZZ)
         persistSave()
     }
 
     fun refillMilitaryCanteen() {
+        var refilled = false
         _uiState.update { state ->
             val idx = state.inventory.indexOfFirst { it.itemId == "cantimplora_militar" }
             if (idx < 0) {
@@ -1025,16 +1257,19 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 showNoticeImmediate("Usa el Purificador Portátil o una llave de agua para llenar la cantimplora limpia.", 0xFFF5A623)
                 return@update state
             }
+            refilled = true
             val nextInv = state.inventory.toMutableList()
             nextInv[idx] = nextInv[idx].copy(usesRemaining = 4, waterLevelMl = 2000)
             showNoticeImmediate("Cantimplora militar llena (2.0L agua segura).", 0xFF4FB3FF)
             recalcDerived(state.copy(inventory = nextInv))
         }
+        if (refilled) audioEngine.play(SoundEffect.WATER_FILL)
         persistSave()
     }
 
     // ==================== INVENTORY USE / EQUIP / DROP ====================
     fun useOrEquipItem(uid: String) {
+        var playedSfx: SoundEffect? = null
         _uiState.update { state ->
             val idx = state.inventory.indexOfFirst { it.uid == uid }
             if (idx < 0) return@update state
@@ -1045,6 +1280,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             if (def.equipSlot != null && def.id != "cantimplora_militar") {
                 val already = state.equipped[def.equipSlot] == uid
                 val nextEquip = if (already) state.equipped - def.equipSlot else state.equipped + (def.equipSlot to uid)
+                playedSfx = SoundEffect.EQUIP_GEAR
                 showNoticeImmediate(
                     if (already) "Desequipaste ${def.name}." else "Equipaste ${def.name}.",
                     0xFF7CFF5A,
@@ -1185,6 +1421,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             if (consume) nextInv.removeAt(idx)
+            playedSfx = when (def.id) {
+                "agua_purificada", "agua_contaminada", "cantimplora_militar", "bebida_energetica" -> SoundEffect.USE_DRINK
+                "tabletas_purificadoras" -> SoundEffect.WATER_FIZZ
+                "cerillos" -> SoundEffect.MATCH_STRIKE
+                "pilas_aa" -> SoundEffect.EQUIP_GEAR
+                "mapa_viejo" -> SoundEffect.LOOT_PICKUP
+                "vendaje_gasa", "vendaje_compresivo", "botiquin_normal", "botiquin_militar",
+                "analgesicas", "antibioticos", "yodo", "morfina", "autoinyector" -> SoundEffect.USE_MED
+                else -> if (foodD > 0f) SoundEffect.USE_EAT else SoundEffect.LOOT_PICKUP
+            }
             showNoticeImmediate(msg, 0xFF7CFF5A)
             recalcDerived(
                 state.copy(
@@ -1200,6 +1446,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 )
             )
         }
+        playedSfx?.let { audioEngine.play(it) }
         persistSave()
     }
 
@@ -1210,7 +1457,27 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             showNoticeImmediate("Descartaste el objeto.", 0xFF9EB0BC)
             recalcDerived(state.copy(inventory = nextInv, equipped = nextEquip))
         }
+        audioEngine.play(SoundEffect.DROP_ITEM)
         persistSave()
+    }
+
+    private fun syncAmbience(state: GameUiState) {
+        val room = state.interiorRooms[state.currentInteriorId]
+        val inCombat = state.mode == GameMode.PLAYING_3D && room != null && room.rats.isNotEmpty()
+        audioEngine.updateAmbience(
+            mode = state.mode,
+            region = state.currentRegion,
+            isRaining = state.isRaining,
+            inCombat = inCombat,
+        )
+    }
+
+    private fun surfaceForTile(tile: TileType): FootstepSurface = when (tile) {
+        TileType.ASPHALT -> FootstepSurface.ASPHALT
+        TileType.WATER_PUDDLE -> FootstepSurface.PUDDLE
+        TileType.GRASS, TileType.TALL_GRASS -> FootstepSurface.GRASS
+        TileType.DOOR_OPEN -> FootstepSurface.WOOD
+        else -> FootstepSurface.DIRT
     }
 
     // ==================== HELPERS ====================
@@ -1231,26 +1498,26 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
         // 1. Check nearby hidden key spots
         for (spot in state.hiddenKeys) {
-            if (!spot.found && hypot(spot.worldX + 0.5f - px, spot.worldY + 0.5f - py) < 1.85f) {
+            if (!spot.found && hypot(spot.worldX + 0.5f - px, spot.worldY + 0.5f - py) < 2.25f) {
                 return ContextualAction("Buscar en ${spot.kind}", "key", "OPEN_KEY_SPOT", spot.id, spot.worldX, spot.worldY)
             }
         }
 
-        // 2. Check adjacent tiles for doors, trunks, water, camps, rope ledges
-        for (dy in -1..1) {
-            for (dx in -1..1) {
+        // 2. Check adjacent tiles (generous 2-tile range for effortless door/car entry!)
+        for (dy in -2..2) {
+            for (dx in -2..2) {
                 val tx = ptx + dx
                 val ty = pty + dy
                 if (tx !in 0 until WorldMapData.MAP_W || ty !in 0 until WorldMapData.MAP_H) continue
                 val dist = hypot(tx + 0.5f - px, ty + 0.5f - py)
-                if (dist > 1.85f) continue
+                if (dist > 2.35f) continue
                 val tile = worldGrid[ty][tx]
 
                 if (tile == TileType.DOOR_OPEN) {
                     val intId = WorldMapData.unlockedDoorEntrances[tx to ty]
                     if (intId != null) {
                         val title = state.interiorRooms[intId]?.title ?: "Entrar"
-                        return ContextualAction("Entrar: $title", "door", "ENTER_DOOR", intId, tx, ty)
+                        return ContextualAction("Lootear: $title", "door", "ENTER_DOOR", intId, tx, ty)
                     }
                 }
                 if (tile == TileType.DOOR_LOCKED) {
@@ -1326,7 +1593,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val nearContainer = room.containers
             .filter { !it.looted || (it.kind == "radio" && !state.radioVisited) }
             .minByOrNull { hypot(it.x - state.interiorX, it.y - state.interiorY) }
-        if (nearContainer != null && hypot(nearContainer.x - state.interiorX, nearContainer.y - state.interiorY) < 2.2f) {
+        if (nearContainer != null && hypot(nearContainer.x - state.interiorX, nearContainer.y - state.interiorY) < 2.95f) {
             return if (nearContainer.kind == "radio" && !state.radioVisited) {
                 ContextualAction("Encender radio / Geiger", "radio", "ACTIVATE_RADIO", nearContainer.id)
             } else {

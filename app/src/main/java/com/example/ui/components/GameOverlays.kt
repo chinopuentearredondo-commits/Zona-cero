@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -105,82 +106,111 @@ fun GeigerOverlay(
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 460.dp)
+                .widthIn(max = 600.dp)
+                .fillMaxHeight(0.88f)
                 .border(1.5.dp, GeigerGreen.copy(alpha = 0.7f), RoundedCornerShape(12.dp)),
         ) {
-            Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            val radColor = when {
+                state.currentRadMicroSv >= 5f -> GeigerRed
+                state.currentRadMicroSv >= 1f -> GeigerAmber
+                else -> GeigerGreen
+            }
+            Column(
+                modifier = Modifier
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
                 OverlayHeader("CONTADOR GEIGER", GeigerGreen, onDismiss)
-                Spacer(Modifier.height(10.dp))
-
-                // User's exact attached Geiger counter pixel art with live green telemetry overlay!
-                Box(
-                    modifier = Modifier
-                        .size(260.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFF1F241D))
-                        .border(1.dp, TacticalBorder, RoundedCornerShape(12.dp)),
-                    contentAlignment = Alignment.Center,
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.art_geiger),
-                        contentDescription = "Contador Geiger",
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize().padding(6.dp),
-                    )
-                    // Live oscilloscope readout chip over bottom corner
-                    val radColor = when {
-                        state.currentRadMicroSv >= 5f -> GeigerRed
-                        state.currentRadMicroSv >= 1f -> GeigerAmber
-                        else -> GeigerGreen
-                    }
-                    Surface(
-                        color = Color(0xE6101B12),
-                        shape = RoundedCornerShape(6.dp),
+                    // User's exact attached Geiger counter pixel art with live green telemetry overlay
+                    Box(
                         modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(8.dp)
-                            .border(1.dp, radColor, RoundedCornerShape(6.dp)),
+                            .size(196.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF1F241D))
+                            .border(1.dp, TacticalBorder, RoundedCornerShape(12.dp)),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        Image(
+                            painter = painterResource(id = R.drawable.art_geiger),
+                            contentDescription = "Contador Geiger",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize().padding(4.dp),
+                        )
+                        Surface(
+                            color = Color(0xE6101B12),
+                            shape = RoundedCornerShape(6.dp),
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(6.dp)
+                                .border(1.dp, radColor, RoundedCornerShape(6.dp)),
                         ) {
-                            Canvas(modifier = Modifier.width(86.dp).height(26.dp)) {
-                                val amp = (0.25f + (state.currentRadMicroSv / 8f).coerceAtMost(0.75f)) * size.height * 0.45f
-                                val freq = 4f + (state.currentRadMicroSv * 1.4f).coerceAtMost(12f)
-                                val path = Path()
-                                val steps = 36
-                                for (i in 0..steps) {
-                                    val x = size.width * i / steps
-                                    val y = size.height / 2f + sin(phase * 6.28f + i * freq / steps * 3.14f) * amp
-                                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Canvas(modifier = Modifier.width(68.dp).height(20.dp)) {
+                                    val amp = (0.25f + (state.currentRadMicroSv / 8f).coerceAtMost(0.75f)) * size.height * 0.45f
+                                    val freq = 4f + (state.currentRadMicroSv * 1.4f).coerceAtMost(12f)
+                                    val path = Path()
+                                    val steps = 32
+                                    for (i in 0..steps) {
+                                        val x = size.width * i / steps
+                                        val y = size.height / 2f + sin(phase * 6.28f + i * freq / steps * 3.14f) * amp
+                                        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                                    }
+                                    drawPath(path, radColor, style = Stroke(2.5f))
                                 }
-                                drawPath(path, radColor, style = Stroke(2.5f))
-                            }
-                            Column {
-                                Text(String.format(Locale.US, "%.2f µSv/h", state.currentRadMicroSv), style = MaterialTheme.typography.labelMedium, color = radColor)
-                                Text(String.format(Locale.US, "RAD: %.1f mSv", state.radTotalMSv), style = MaterialTheme.typography.labelSmall, color = TacticalText)
+                                Text(
+                                    String.format(Locale.US, "%.2f µSv", state.currentRadMicroSv),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = radColor,
+                                    fontWeight = FontWeight.Bold,
+                                )
                             }
                         }
                     }
-                }
 
-                Spacer(Modifier.height(12.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    InfoPill("Zona", state.currentRegion.zone.label, state.currentRegion.zone.color)
-                    InfoPill("Protección", "-${state.radProtectionPct}%", WaterBlue)
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Column {
+                            Text(
+                                String.format(Locale.US, "%.2f µSv/h", state.currentRadMicroSv),
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = radColor,
+                            )
+                            Text(
+                                String.format(Locale.US, "Dosis acumulada: %.1f mSv", state.radTotalMSv),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = TacticalText,
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            InfoPill("Zona", state.currentRegion.zone.label, state.currentRegion.zone.color)
+                            InfoPill("Protección", "-${state.radProtectionPct}%", WaterBlue)
+                        }
+                        if (state.hasRadLootNearby) {
+                            Text(
+                                "¡Geiger mejorado detecta radiación / botín cercano!",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = GeigerAmber,
+                            )
+                        }
+                        Text(
+                            "Segura: verde · Amarilla: precaución · Roja: requiere Traje militar (-90%).",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TacticalTextMuted,
+                        )
+                    }
                 }
-                if (state.hasRadLootNearby) {
-                    Spacer(Modifier.height(8.dp))
-                    Text("¡Geiger mejorado detecta radiación / botín cercano!", style = MaterialTheme.typography.labelSmall, color = GeigerAmber)
-                }
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "Segura: verde · Amarilla: precaución · Roja: requiere Traje militar (-90%).",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TacticalTextMuted,
-                )
             }
         }
     }
@@ -208,45 +238,53 @@ fun WaterPurifierOverlay(
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 460.dp)
+                .widthIn(max = 620.dp)
+                .fillMaxHeight(0.9f)
                 .border(1.5.dp, WaterBlue, RoundedCornerShape(12.dp)),
         ) {
-            Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                modifier = Modifier
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
                 OverlayHeader(state.waterSourceLabel.ifBlank { "Fuente de Agua" }, WaterBlue, onDismiss)
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    // User's exact attached Portable Water Purifier pixel art!
-                    Image(
-                        painter = painterResource(id = R.drawable.art_water_purifier),
-                        contentDescription = "Purificador de Agua Portátil",
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .size(116.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFF1A2833))
-                            .border(1.5.dp, WaterBlue, RoundedCornerShape(10.dp))
-                            .padding(4.dp),
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(
+                        modifier = Modifier.weight(0.45f),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.art_water_purifier),
+                            contentDescription = "Purificador de Agua Portátil",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .size(112.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF1A2833))
+                                .border(1.5.dp, WaterBlue, RoundedCornerShape(10.dp))
+                                .padding(4.dp),
+                        )
                         Text("🔵 Purificador Portátil (Raro)", style = MaterialTheme.typography.titleSmall, color = WaterBlue)
                         Text(
-                            if (filterItem != null) "Filtro disponible: ${filterItem.usesRemaining}/5 usos"
-                            else "No lo llevas aún (sale en campamentos, granjas y tiendas).",
-                            style = MaterialTheme.typography.bodyMedium,
+                            if (filterItem != null) "Filtro: ${filterItem.usesRemaining}/5 usos"
+                            else "No lo llevas aún (campamentos, granjas y tiendas).",
+                            style = MaterialTheme.typography.labelSmall,
                             color = TacticalText,
                         )
-                        Text("Botellas vacías: $emptyCount · Contaminadas: $dirtyCount", style = MaterialTheme.typography.labelSmall, color = TacticalTextMuted)
+                        Text("Vacías: $emptyCount · Contaminadas: $dirtyCount", style = MaterialTheme.typography.labelSmall, color = TacticalTextMuted)
                         if (filterItem != null) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 4.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 repeat(5) { i ->
                                     Box(
                                         modifier = Modifier
-                                            .size(width = 18.dp, height = 7.dp)
+                                            .size(width = 20.dp, height = 7.dp)
                                             .clip(RoundedCornerShape(2.dp))
                                             .background(if (i < filterItem.usesRemaining) WaterBlue else Color(0xFF28343D)),
                                     )
@@ -254,40 +292,42 @@ fun WaterPurifierOverlay(
                             }
                         }
                     }
-                }
 
-                Spacer(Modifier.height(14.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    Button(
-                        onClick = onFillBottle,
-                        colors = ButtonDefaults.buttonColors(containerColor = if (state.waterSourceIsSafe) WaterBlue else GeigerAmber),
-                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("fill_bottle_button"),
+                    Column(
+                        modifier = Modifier.weight(0.55f),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(Icons.Default.WaterDrop, null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (state.waterSourceIsSafe) "Llenar agua limpia" else "Llenar botella (contaminada)")
-                    }
-                    Button(
-                        onClick = onPurifyPortable,
-                        enabled = filterItem != null && (emptyCount > 0 || dirtyCount > 0),
-                        colors = ButtonDefaults.buttonColors(containerColor = WaterBlue),
-                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("purify_portable_button"),
-                    ) {
-                        Text("Purificar con filtro portátil (1 uso)")
-                    }
-                    OutlinedButton(
-                        onClick = onPurifyTablet,
-                        enabled = tabletCount > 0 && (emptyCount > 0 || dirtyCount > 0),
-                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("purify_tablet_button"),
-                    ) {
-                        Text("Usar Tableta Purificadora ($tabletCount disp.)")
-                    }
-                    if (hasCanteen) {
-                        OutlinedButton(
-                            onClick = onRefillCanteen,
-                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                        Button(
+                            onClick = onFillBottle,
+                            colors = ButtonDefaults.buttonColors(containerColor = if (state.waterSourceIsSafe) WaterBlue else GeigerAmber),
+                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("fill_bottle_button"),
                         ) {
-                            Text("Rellenar Cantimplora Militar (2L)")
+                            Icon(Icons.Default.WaterDrop, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (state.waterSourceIsSafe) "Llenar agua limpia" else "Llenar botella (contaminada)")
+                        }
+                        Button(
+                            onClick = onPurifyPortable,
+                            enabled = filterItem != null && (emptyCount > 0 || dirtyCount > 0),
+                            colors = ButtonDefaults.buttonColors(containerColor = WaterBlue),
+                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("purify_portable_button"),
+                        ) {
+                            Text("Purificar con filtro portátil (1 uso)")
+                        }
+                        OutlinedButton(
+                            onClick = onPurifyTablet,
+                            enabled = tabletCount > 0 && (emptyCount > 0 || dirtyCount > 0),
+                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("purify_tablet_button"),
+                        ) {
+                            Text("Tableta Purificadora ($tabletCount disp.)")
+                        }
+                        if (hasCanteen) {
+                            OutlinedButton(
+                                onClick = onRefillCanteen,
+                                modifier = Modifier.fillMaxWidth().height(48.dp),
+                            ) {
+                                Text("Rellenar Cantimplora Militar (2L)")
+                            }
                         }
                     }
                 }
@@ -315,8 +355,8 @@ fun InventoryOverlay(
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.86f)
-                .widthIn(max = 540.dp)
+                .fillMaxHeight(0.9f)
+                .widthIn(max = 640.dp)
                 .border(1.5.dp, TacticalBorder, RoundedCornerShape(12.dp)),
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
@@ -461,17 +501,18 @@ fun WorldMapOverlay(
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 500.dp)
+                .fillMaxHeight(0.9f)
+                .widthIn(max = 620.dp)
                 .border(1.5.dp, WaterBlue, RoundedCornerShape(12.dp)),
         ) {
-            Column(modifier = Modifier.padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 OverlayHeader("MAPA DE ZONAS ($revealedPct%)", WaterBlue, onDismiss)
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
 
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(300.dp)
+                        .weight(1f)
                         .clip(RoundedCornerShape(8.dp))
                         .border(1.dp, TacticalBorder, RoundedCornerShape(8.dp)),
                 ) {
@@ -489,7 +530,8 @@ fun WorldMapOverlay(
                                 t.isWater -> Color(0xFF2F84C4)
                                 t == TileType.ASPHALT -> Color(0xFF475058)
                                 t == TileType.DIRT_PATH -> Color(0xFF8C7355)
-                                t == TileType.ROOF || t == TileType.WALL -> Color(0xFFD99E32)
+                                t == TileType.BUS_LEFT || t == TileType.BUS_RIGHT -> Color(0xFFA8473F)
+                                t == TileType.ROOF || t == TileType.WALL || t == TileType.STALL || t == TileType.GAS_PUMP -> Color(0xFFD99E32)
                                 t == TileType.DOOR_OPEN || t == TileType.DOOR_LOCKED -> Color(0xFFE5484D)
                                 t == TileType.BARREL_RAD && hasImprovedGeiger -> Color(0xFFFFEE58)
                                 else -> WorldMapData.regionAt(x, y).zone.color.copy(alpha = 0.42f)
@@ -507,15 +549,14 @@ fun WorldMapOverlay(
                     }
                 }
 
-                Spacer(Modifier.height(10.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    RegionId.entries.take(3).forEach { r ->
-                        Text("■ ${r.displayName}", style = MaterialTheme.typography.labelSmall, color = r.zone.color)
-                    }
-                }
-                Spacer(Modifier.height(4.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    RegionId.entries.drop(3).forEach { r ->
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    RegionId.entries.forEach { r ->
                         Text("■ ${r.displayName}", style = MaterialTheme.typography.labelSmall, color = r.zone.color)
                     }
                 }
@@ -538,13 +579,19 @@ fun LootContainerOverlay(
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 460.dp)
+                .fillMaxHeight(0.9f)
+                .widthIn(max = 560.dp)
                 .border(1.5.dp, GeigerGreen, RoundedCornerShape(12.dp)),
         ) {
-            Column(modifier = Modifier.padding(14.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                 OverlayHeader(state.activeLootTitle.ifBlank { "Botín encontrado" }, GeigerGreen, onDismiss)
-                Spacer(Modifier.height(8.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Spacer(Modifier.height(6.dp))
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     state.activeLootItems.forEach { inst ->
                         val def = ItemCatalog.get(inst.itemId)
                         Row(
@@ -572,7 +619,7 @@ fun LootContainerOverlay(
                         }
                     }
                 }
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(8.dp))
                 Button(
                     onClick = onTakeAll,
                     colors = ButtonDefaults.buttonColors(containerColor = GeigerGreen, contentColor = Color(0xFF10161B)),
@@ -593,9 +640,10 @@ fun DialogueCard(
     modifier: Modifier = Modifier,
 ) {
     Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 18.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
             .clickable(onClick = onNext)
             .testTag("dialogue_card"),
     ) {
@@ -605,6 +653,7 @@ fun DialogueCard(
             shadowElevation = 10.dp,
             modifier = Modifier
                 .fillMaxWidth()
+                .widthIn(max = 680.dp)
                 .border(2.dp, PaperDialogueBorder, RoundedCornerShape(10.dp)),
         ) {
             Row(

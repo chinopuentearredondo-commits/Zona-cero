@@ -97,6 +97,20 @@ object WorldMapData {
         listOf(2 to 2, 3 to 2, 9 to 2, 16 to 2, 17 to 3, 2 to 9, 17 to 14, 16 to 15)
             .forEach { (x, y) -> grid[y][x] = TileType.TREE }
 
+        // MiniDayZ-style town props: fenced kitchen garden, roadside supply stall, abandoned bus, stumps, utility poles
+        grid[11][15] = TileType.STALL
+        grid[12][15] = TileType.CROP
+        grid[12][16] = TileType.CROP
+        grid[13][15] = TileType.CROP
+        grid[13][16] = TileType.CROP
+        grid[9][3] = TileType.BUS_LEFT
+        grid[9][4] = TileType.BUS_RIGHT
+        // Small utility poles lining the southern edge of the town road
+        listOf(1 to 10, 7 to 10, 17 to 10).forEach { (x, y) -> grid[y][x] = TileType.POWER_POLE }
+        // Scattered cut tree stumps for lived-in wasteland ground
+        listOf(2 to 5, 10 to 6, 16 to 6, 3 to 15, 14 to 15, 17 to 12)
+            .forEach { (x, y) -> grid[y][x] = TileType.STUMP }
+
         // --- CARRETERA ABANDONADA (19..39, 0..16) ---
         for (x in 19..38) {
             grid[7][x] = TileType.ASPHALT
@@ -113,19 +127,33 @@ object WorldMapData {
 
         // Gas Station / Survival Shop (24..28, 3..5) - Door at (26, 5)
         placeBuilding(grid, 24, 3, 5, 3, doorX = 26, doorY = 5, locked = false)
-        // Side path to shop
+        // Side path to shop flanked by twin fuel pumps!
         for (y in 5..7) grid[y][26] = TileType.DIRT_PATH
+        grid[6][25] = TileType.GAS_PUMP
+        grid[6][27] = TileType.GAS_PUMP
+        grid[6][28] = TileType.STALL
+
+        // Abandoned red/cream buses along highway lane y=9 (leaving y=7 & y=8 clear)
+        grid[9][19] = TileType.BUS_LEFT
+        grid[9][20] = TileType.BUS_RIGHT
+        grid[9][36] = TileType.BUS_LEFT
+        grid[9][37] = TileType.BUS_RIGHT
+
+        // Utility poles stretching along the highway shoulder
+        listOf(24 to 10, 30 to 10, 37 to 10).forEach { (x, y) -> grid[y][x] = TileType.POWER_POLE }
 
         // Locked warehouse on highway (32..36, 11..13) - Door at (34, 11)
         placeBuilding(grid, 32, 11, 5, 3, doorX = 34, doorY = 11, locked = true)
         grid[10][34] = TileType.DIRT_PATH
 
-        // Rocks & radiation barrels
+        // Rocks, stumps & radiation barrels
         grid[10][21] = TileType.BARREL_RAD
         grid[6][31] = TileType.BARREL_RAD
         grid[12][25] = TileType.ROCK
         grid[4][30] = TileType.POT
         grid[10][27] = TileType.WATER_PUDDLE
+        listOf(20 to 4, 23 to 12, 30 to 14, 36 to 5)
+            .forEach { (x, y) -> grid[y][x] = TileType.STUMP }
 
         // --- GRANJAS (0..18, 18..39) ---
         for (y in 18..30) grid[y][8] = TileType.DIRT_PATH
@@ -152,6 +180,8 @@ object WorldMapData {
         grid[21][17] = TileType.ROCK
         grid[33][5] = TileType.ROCK
         grid[35][10] = TileType.WATER_PUDDLE
+        grid[22][7] = TileType.STALL
+        listOf(3 to 19, 16 to 24, 9 to 31, 14 to 35).forEach { (x, y) -> grid[y][x] = TileType.STUMP }
         for (x in 2..17) grid[37][x] = TileType.FENCE
 
         // --- BOSQUE / MONTAÑA (19..28, 17..39) ---
