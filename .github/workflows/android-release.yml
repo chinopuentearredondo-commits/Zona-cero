@@ -21,22 +21,54 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
 
-      - name: Set up Android SDK and accept licenses
-        uses: android-actions/setup-android@v3
+      - name: Accept Android SDK licenses and ensure API 37
+        shell: bash
+        run: |
+          set -e
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=${SDK_ROOT}" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "$GITHUB_ENV"
+
+          SDKMANAGER=""
+          if command -v sdkmanager >/dev/null 2>&1; then
+            SDKMANAGER="$(command -v sdkmanager)"
+          elif [ -d "${SDK_ROOT}/cmdline-tools" ]; then
+            SDKMANAGER="$(find "${SDK_ROOT}/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort -V | tail -n1 || true)"
+          fi
+
+          if [ -z "$SDKMANAGER" ]; then
+            echo "Installing Android command-line tools..."
+            mkdir -p "${SDK_ROOT}/cmdline-tools"
+            curl -sSL -o /tmp/cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+            unzip -q /tmp/cmdline-tools.zip -d "${SDK_ROOT}/cmdline-tools"
+            rm -rf "${SDK_ROOT}/cmdline-tools/latest"
+            mv "${SDK_ROOT}/cmdline-tools/cmdline-tools" "${SDK_ROOT}/cmdline-tools/latest"
+            rm -f /tmp/cmdline-tools.zip
+            SDKMANAGER="${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+          fi
+
+          echo "Using sdkmanager: ${SDKMANAGER}"
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+
+          "$SDKMANAGER" --install "platform-tools" "build-tools;36.0.0" || "$SDKMANAGER" --install "platform-tools" || true
+          "$SDKMANAGER" --install "platforms;android-37.0" || \
+            "$SDKMANAGER" --install "platforms;android-37" || \
+            echo "::warning::Gradle will attempt to resolve Android 37 platform automatically."
 
       - name: Set up Gradle cache
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
 
       - name: Ensure Gradle wrapper is executable
         run: chmod +x gradlew
 
       - name: Read app version metadata
         id: meta
+        shell: bash
         run: |
           VERSION_NAME=$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
           VERSION_CODE=$(grep -m1 'versionCode' app/build.gradle.kts | sed -E 's/[^0-9]*([0-9]+).*/\1/')
@@ -50,41 +82,74 @@ jobs:
           echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
           echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG_NAME}" >> "$GITHUB_OUTPUT"
+          echo "Detected version ${VERSION_NAME} (code ${VERSION_CODE}), tag ${TAG_NAME}"
 
       - name: Build signed APK
+        shell: bash
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           VERSION_NAME: ${{ steps.meta.outputs.version_name }}
         run: |
+          set -e
           mkdir -p release-dist
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
             echo "Building Release APK with repository upload keystore..."
-            echo "$KEYSTORE_BASE64" | base64 -d > "${{ github.workspace }}/release-upload-key.jks"
-            KEYSTORE_PATH="${{ github.workspace }}/release-upload-key.jks" ./gradlew :app:assembleRelease --no-daemon
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "${{ github.workspace }}/release-upload-key.jks"
+            KEYSTORE_PATH="${{ github.workspace }}/release-upload-key.jks" ./gradlew :app:assembleRelease --no-daemon --stacktrace
             APK_SRC=$(find app/build/outputs/apk/release -name "*.apk" | head -n1)
           else
             echo "Building installable APK signed with persistent debug.keystore.base64..."
-            base64 -d debug.keystore.base64 > debug.keystore
-            ./gradlew :app:assembleDebug --no-daemon
+            if [ ! -f debug.keystore.base64 ]; then
+              echo "::error::Falta debug.keystore.base64 en el repositorio para firmar de forma consistente."
+              exit 1
+            fi
+            tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
+            keytool -list -keystore debug.keystore -storepass android >/dev/null
+            ./gradlew :app:assembleDebug --no-daemon --stacktrace
             APK_SRC=$(find app/build/outputs/apk/debug -name "*.apk" | head -n1)
           fi
+
           if [ -z "$APK_SRC" ] || [ ! -f "$APK_SRC" ]; then
             echo "::error::No se generó ningún archivo .apk"
             exit 1
           fi
-          cp "$APK_SRC" "release-dist/ZonaCero-v${VERSION_NAME}.apk"
+
+          APK_DST="release-dist/ZonaCero-v${VERSION_NAME}.apk"
+          cp "$APK_SRC" "$APK_DST"
+
+      - name: Verify APK integrity and signature
+        shell: bash
+        env:
+          VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+        run: |
+          set -e
+          APK_DST="release-dist/ZonaCero-v${VERSION_NAME}.apk"
+          SIZE=$(stat -c%s "$APK_DST")
+          echo "APK size: ${SIZE} bytes"
+          if [ "$SIZE" -lt 5000000 ]; then
+            echo "::error::El APK generado es demasiado pequeño (${SIZE} bytes) y podría estar incompleto."
+            exit 1
+          fi
+          unzip -t "$APK_DST" > /dev/null
+          echo "ZIP integrity check passed."
+
+          APKSIGNER=$(find "${ANDROID_HOME}/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -n1 || true)
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs "$APK_DST"
+            echo "APK signature verification passed."
+          fi
 
       - name: Clean up temporary keystores
         if: always()
         run: rm -f "${{ github.workspace }}/release-upload-key.jks" debug.keystore
 
       - name: Upload APK workflow artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: ZonaCero-v${{ steps.meta.outputs.version_name }}-apk
-          path: release-dist/*.apk
+          path: release-dist/ZonaCero-v${{ steps.meta.outputs.version_name }}.apk
+          archive: false
 
       - name: Publish APK to GitHub Release
         uses: softprops/action-gh-release@v2
