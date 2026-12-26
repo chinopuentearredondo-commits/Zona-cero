@@ -22,15 +22,18 @@ import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Air
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,15 +45,19 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.BuildConfig
 import com.example.game.audio.AudioSettings
+import com.example.game.update.UpdateCheckState
 import com.example.ui.theme.EnergyCyan
 import com.example.ui.theme.FoodOrange
 import com.example.ui.theme.GeigerAmber
@@ -69,12 +76,21 @@ import kotlin.math.roundToInt
 @Composable
 fun AudioSettingsOverlay(
     settings: AudioSettings,
+    updateState: UpdateCheckState,
     onUpdateSettings: (AudioSettings) -> Unit,
     onResetDefaults: () -> Unit,
     onPreviewSfx: () -> Unit,
     onPreviewGeiger: () -> Unit,
+    onCheckUpdate: () -> Unit,
+    onOpenDownloadUrl: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    LaunchedEffect(Unit) {
+        if (updateState is UpdateCheckState.Idle) {
+            onCheckUpdate()
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -110,13 +126,13 @@ fun AudioSettingsOverlay(
                         )
                         Column {
                             Text(
-                                "CONFIGURACIÓN DE AUDIO",
+                                "CONFIGURACIÓN",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = TacticalText,
                                 fontWeight = FontWeight.Bold,
                             )
                             Text(
-                                "Pasos por superficie · Viento ambiental · Música de batalla",
+                                "Audio procedural · Vibración · Actualizaciones (v${BuildConfig.VERSION_NAME})",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = TacticalTextMuted,
                             )
@@ -130,7 +146,13 @@ fun AudioSettingsOverlay(
                     }
                 }
 
-                // Body: 2 balanced columns for landscape ergonomics
+                // Scrollable body so audio sliders + update panel always fit cleanly in landscape
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -197,7 +219,6 @@ fun AudioSettingsOverlay(
                     Column(
                         modifier = Modifier
                             .weight(0.58f)
-                            .verticalScroll(rememberScrollState())
                             .background(TacticalSurface.copy(alpha = 0.85f), RoundedCornerShape(10.dp))
                             .border(1.dp, TacticalBorder, RoundedCornerShape(10.dp))
                             .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -250,6 +271,144 @@ fun AudioSettingsOverlay(
                             onPreview = onPreviewGeiger,
                             onValueChange = { onUpdateSettings(settings.copy(geigerVolume = it)) },
                         )
+                    }
+                }
+
+                // Version & GitHub Releases Update Checker Card
+                UpdateCheckerSection(
+                    updateState = updateState,
+                    onCheckUpdate = onCheckUpdate,
+                    onOpenDownloadUrl = onOpenDownloadUrl,
+                )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UpdateCheckerSection(
+    updateState: UpdateCheckState,
+    onCheckUpdate: () -> Unit,
+    onOpenDownloadUrl: (String) -> Unit,
+) {
+    val isUpdateAvailable = updateState is UpdateCheckState.UpdateAvailable
+    val borderCol = if (isUpdateAvailable) GeigerAmber else TacticalBorder
+    val bgCol = if (isUpdateAvailable) Color(0xFF2D2516) else TacticalSurface.copy(alpha = 0.85f)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(bgCol, RoundedCornerShape(10.dp))
+            .border(if (isUpdateAvailable) 1.5.dp else 1.dp, borderCol, RoundedCornerShape(10.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(
+                    Icons.Default.SystemUpdate,
+                    contentDescription = "Versión y actualizaciones",
+                    tint = if (isUpdateAvailable) GeigerAmber else GeigerGreen,
+                    modifier = Modifier.size(20.dp),
+                )
+                Column {
+                    Text(
+                        "VERSIÓN Y ACTUALIZACIONES",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = TacticalText,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        "Instalada: v${BuildConfig.VERSION_NAME}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TacticalTextMuted,
+                    )
+                }
+            }
+            OutlinedButton(
+                onClick = onCheckUpdate,
+                enabled = updateState !is UpdateCheckState.Checking,
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("check_update_button"),
+            ) {
+                if (updateState is UpdateCheckState.Checking) {
+                    CircularProgressIndicator(
+                        strokeWidth = 2.dp,
+                        color = GeigerGreen,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text("Buscando…", color = TacticalText)
+                } else {
+                    Icon(Icons.Default.Refresh, contentDescription = null, tint = GeigerGreen, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Buscar actualizaciones", color = TacticalText, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+
+        when (updateState) {
+            UpdateCheckState.Idle -> Unit
+            UpdateCheckState.Checking -> Text(
+                "Consultando GitHub Releases…",
+                style = MaterialTheme.typography.labelSmall,
+                color = TacticalTextMuted,
+            )
+            is UpdateCheckState.UpToDate -> Text(
+                "Tienes la última versión disponible (v${updateState.currentVersion}).",
+                style = MaterialTheme.typography.labelSmall,
+                color = GeigerGreen,
+                fontWeight = FontWeight.SemiBold,
+            )
+            is UpdateCheckState.Error -> Text(
+                updateState.message,
+                style = MaterialTheme.typography.labelSmall,
+                color = GeigerAmber,
+            )
+            is UpdateCheckState.UpdateAvailable -> {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            "¡Nueva actualización disponible! ${updateState.latestVersion}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = GeigerAmber,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.testTag("update_available_banner"),
+                        )
+                        Text(
+                            updateState.notes,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TacticalText,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Button(
+                        onClick = { onOpenDownloadUrl(updateState.downloadUrl) },
+                        colors = ButtonDefaults.buttonColors(containerColor = GeigerAmber, contentColor = TacticalBg),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("download_update_button"),
+                    ) {
+                        Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Descargar", fontWeight = FontWeight.Bold)
                     }
                 }
             }

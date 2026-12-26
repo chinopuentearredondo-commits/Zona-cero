@@ -114,7 +114,7 @@ class ZonaCeroAudioEngine(context: Context) {
                 targetMusicGain = if (inCombat) 0.90f else 0f
                 redZoneTension = if (region == RegionId.ZONA_ROJA) 1f else 0f
             }
-            GameMode.PLAYING_3D -> {
+            GameMode.PLAYING_INTERIOR -> {
                 // Inside house: muffled distant wind + subtle hollow wooden room tone
                 targetWindGain = 0.16f
                 targetRainGain = if (isRaining) 0.18f else 0f

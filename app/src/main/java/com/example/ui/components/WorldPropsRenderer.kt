@@ -1,0 +1,494 @@
+package com.example.ui.components
+
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import com.example.game.data.WorldMapData
+import com.example.game.model.GameUiState
+import com.example.game.model.HiddenKeySpot
+import com.example.game.model.LockedDoorOrTrunk
+import com.example.game.model.RegionId
+import com.example.game.model.TileType
+import kotlin.math.abs
+import kotlin.math.sin
+
+private fun isBuildingTile(t: TileType): Boolean =
+    t == TileType.WALL || t == TileType.ROOF || t == TileType.DOOR_OPEN || t == TileType.DOOR_LOCKED
+
+private fun neighborTile(grid: Array<Array<TileType>>, x: Int, y: Int): TileType? =
+    if (x in 0 until WorldMapData.MAP_W && y in 0 until WorldMapData.MAP_H) grid[y][x] else null
+
+/**
+ * 2x higher-detail structures, vehicles (crimson pickup truck, rusted sedans, buses),
+ * twin-head streetlamps, clustered olive/pine trees, berry tufts, trash debris & key glints.
+ */
+fun DrawScope.drawWorldStructureOrProp(
+    grid: Array<Array<TileType>>,
+    tile: TileType,
+    region: RegionId,
+    gx: Int,
+    gy: Int,
+    px: Float,
+    py: Float,
+    s: Float,
+    pulse: Float,
+    state: GameUiState,
+    keyByPos: Map<Pair<Int, Int>, HiddenKeySpot>,
+    lockByPos: Map<Pair<Int, Int>, LockedDoorOrTrunk>,
+) {
+    val u = s / 16f
+    val h = WorldTerrainCache.hash(gx, gy)
+    val outline = Color(0xFF1E1B18)
+
+    when (tile) {
+        TileType.WALL -> drawBuildingWall(grid, region, gx, gy, px, py, s, u, h, outline)
+        TileType.ROOF -> drawBuildingRoof(region, gx, gy, px, py, s, u, h, pulse, outline)
+        TileType.DOOR_OPEN -> drawOpenDoor(px, py, s, u, pulse, outline)
+        TileType.DOOR_LOCKED -> drawLockedDoor(px, py, s, u, lockByPos[gx to gy]?.unlocked != true, outline)
+        TileType.BUS_LEFT -> drawDetailedBusHalf(px, py, s, u, isLeft = true)
+        TileType.BUS_RIGHT -> drawDetailedBusHalf(px, py, s, u, isLeft = false)
+        TileType.CAR_BODY -> drawDetailedVehicleBody(gx, gy, px, py, s, u, outline)
+        TileType.CAR_TRUNK -> drawDetailedVehicleTrunk(gx, gy, px, py, s, u, pulse, lockByPos[gx to gy], outline)
+        TileType.STREET_LIGHT -> drawTwinStreetLight(px, py, s, u, pulse, outline)
+        TileType.POWER_POLE -> drawPowerPole(px, py, u, outline)
+        TileType.BERRY_BUSH -> drawBerryBush(px, py, u, h)
+        TileType.TRASH_DEBRIS -> drawTrashDebris(px, py, u, h)
+        TileType.GAS_PUMP -> drawGasPump(px, py, u, outline)
+        TileType.STALL -> drawSupplyStall(px, py, u, outline)
+        TileType.STUMP -> drawCutStump(px, py, u, outline)
+        TileType.TREE -> drawDetailedTreeCluster(region, px, py, u, h, outline)
+        TileType.ROCK -> drawMossyBoulder(px, py, u, outline)
+        TileType.LEDGE_ROPE -> {
+            val used = WorldMapData.ROPE_LEDGE_ID in state.ropeUsedLedges
+            drawRect(Color(0xFF4B4339), Offset(px, py), Size(s + 1f, s + 1f))
+            drawLine(if (used) Color(0xFFD6B472) else Color(0xFF8E724A), Offset(px + 8 * u, py), Offset(px + 8 * u, py + s), strokeWidth = if (used) 2.2f * u else 1.2f * u)
+        }
+        TileType.WATER_WELL -> drawWaterWell(px, py, u, outline)
+        TileType.WATER_FAUCET -> {
+            drawRect(outline, Offset(px + 5.8f * u, py + 4.5f * u), Size(4.4f * u, 9.2f * u))
+            drawRect(Color(0xFF6B7378), Offset(px + 6.4f * u, py + 5 * u), Size(3.2f * u, 8.2f * u))
+            drawRect(Color(0xFF4D5459), Offset(px + 4.2f * u, py + 3.8f * u), Size(7.6f * u, 2.2f * u))
+            drawCircle(Color(0xFF5BA3CC), 1.7f * u, Offset(px + 8 * u, py + 13.2f * u))
+        }
+        TileType.BARREL_RAD -> {
+            drawCircle(Color(0xFF9EE83B).copy(alpha = 0.16f + pulse * 0.2f), 8.6f * u, Offset(px + 8 * u, py + 8 * u))
+            drawOval(Color(0x55000000), Offset(px + 2.8f * u, py + 11.4f * u), Size(10.4f * u, 3.2f * u))
+            drawRoundRect(outline, Offset(px + 3.4f * u, py + 2.5f * u), Size(9.2f * u, 11f * u), CornerRadius(1.5f * u))
+            drawRoundRect(Color(0xFFC49E2A), Offset(px + 4.1f * u, py + 3.2f * u), Size(7.8f * u, 9.6f * u), CornerRadius(1f * u))
+            drawRect(Color(0xFF211E18), Offset(px + 4.1f * u, py + 6.8f * u), Size(7.8f * u, 2.2f * u))
+            drawCircle(Color(0xFFC49E2A), 1.2f * u, Offset(px + 8 * u, py + 7.9f * u))
+        }
+        TileType.FENCE -> {
+            drawLine(Color(0xFF4D443A), Offset(px, py + 5.5f * u), Offset(px + s, py + 5.5f * u), strokeWidth = 1.2f * u)
+            drawLine(Color(0xFF4D443A), Offset(px, py + 10.5f * u), Offset(px + s, py + 10.5f * u), strokeWidth = 1.2f * u)
+            drawRect(outline, Offset(px + 1.8f * u, py + 2 * u), Size(2.4f * u, 12 * u))
+            drawRect(Color(0xFF6B5C4B), Offset(px + 2.3f * u, py + 2.4f * u), Size(1.4f * u, 11.2f * u))
+            drawRect(outline, Offset(px + 11.8f * u, py + 2 * u), Size(2.4f * u, 12 * u))
+            drawRect(Color(0xFF6B5C4B), Offset(px + 12.3f * u, py + 2.4f * u), Size(1.4f * u, 11.2f * u))
+        }
+        TileType.POT -> {
+            drawOval(Color(0x48000000), Offset(px + 3.6f * u, py + 11.6f * u), Size(8.8f * u, 2.6f * u))
+            drawRoundRect(outline, Offset(px + 3.8f * u, py + 7.2f * u), Size(8.4f * u, 5.8f * u), CornerRadius(1.2f * u))
+            drawRoundRect(Color(0xFF8C543E), Offset(px + 4.4f * u, py + 7.8f * u), Size(7.2f * u, 4.6f * u), CornerRadius(1f * u))
+            drawCircle(Color(0xFF48633B), 3.6f * u, Offset(px + 8 * u, py + 5.5f * u))
+            drawCircle(Color(0xFF698552), 2.1f * u, Offset(px + 7.1f * u, py + 4.8f * u))
+        }
+        TileType.CAMP_TENT -> {
+            drawOval(Color(0x48000000), Offset(px + 1.2f * u, py + 12 * u), Size(13.6f * u, 3.2f * u))
+            val tent = Path().apply {
+                moveTo(px + 1.2f * u, py + 13.4f * u)
+                lineTo(px + 8 * u, py + 2.2f * u)
+                lineTo(px + 14.8f * u, py + 13.4f * u)
+                close()
+            }
+            drawPath(tent, Color(0xFF4F5C44))
+            drawPath(tent, outline, style = Stroke(u * 0.9f))
+            drawLine(Color(0xFFB58A38), Offset(px + 8 * u, py + 2.2f * u), Offset(px + 8 * u, py + 13.4f * u), strokeWidth = 1.5f * u)
+        }
+        TileType.RADIO_TOWER -> {
+            drawLine(Color(0xFF8A9194), Offset(px + 3 * u, py + 14.8f * u), Offset(px + 8 * u, py + 1.2f * u), strokeWidth = 1.3f * u)
+            drawLine(Color(0xFF8A9194), Offset(px + 13 * u, py + 14.8f * u), Offset(px + 8 * u, py + 1.2f * u), strokeWidth = 1.3f * u)
+            drawLine(Color(0xFF8A9194), Offset(px + 5.2f * u, py + 9 * u), Offset(px + 10.8f * u, py + 9 * u), strokeWidth = 1.1f * u)
+            drawCircle(Color(0xFFD94848).copy(alpha = 0.45f + pulse * 0.55f), 2.3f * u, Offset(px + 8 * u, py + 1.2f * u))
+        }
+        else -> Unit
+    }
+
+    // Bright glint on hidden key spots + extra pulsing amber ring if Max sniffed this exact key!
+    val keyHere = keyByPos[gx to gy]
+    if (keyHere != null) {
+        val isMaxTarget = state.maxFoundKeyPos == (gx to gy)
+        val alpha = 0.45f + abs(sin(pulse * Math.PI)).toFloat() * 0.55f
+        if (isMaxTarget) {
+            drawCircle(
+                Color(0xFFFFCA45).copy(alpha = (1f - pulse) * 0.78f),
+                radius = (4.5f + pulse * 7f) * u,
+                center = Offset(px + 8 * u, py + 8 * u),
+                style = Stroke(width = 2.4f),
+            )
+            drawCircle(Color(0xFFFFD86B).copy(alpha = 0.25f), 5.5f * u, Offset(px + 8 * u, py + 8 * u))
+        }
+        drawCircle(Color(0xFFFFDE63).copy(alpha = alpha), 2.4f * u, Offset(px + 11.4f * u, py + 4 * u))
+        drawCircle(Color.White.copy(alpha = alpha), 1.0f * u, Offset(px + 11.4f * u, py + 4 * u))
+    }
+}
+
+private fun DrawScope.drawBuildingWall(
+    grid: Array<Array<TileType>>,
+    region: RegionId,
+    gx: Int, gy: Int, px: Float, py: Float, s: Float, u: Float, h: Int, outline: Color,
+) {
+    val southIsOpen = neighborTile(grid, gx, gy + 1)?.let { !isBuildingTile(it) } == true
+    if (southIsOpen) {
+        drawRect(Color(0x52000000), Offset(px, py + s - 1f), Size(s + 1f, 3.8f * u))
+        val facade = when (region) {
+            RegionId.ZONA_ROJA -> Color(0xFF5A534C)
+            RegionId.CARRETERA -> Color(0xFF6B655D)
+            else -> Color(0xFF7F766A)
+        }
+        drawRect(outline, Offset(px, py), Size(s + 1f, s + 1f))
+        drawRect(facade, Offset(px + 0.5f * u, py + 0.5f * u), Size(s - u, s - u))
+        // Textured lower brick plinth & grime streaks
+        drawRect(Color(0xFF51483E), Offset(px + 0.5f * u, py + 11.2f * u), Size(s - u, 4.3f * u))
+        drawRect(Color(0xFF3E362E), Offset(px + 0.5f * u, py + 10.6f * u), Size(s - u, 0.8f * u))
+        drawRect(Color(0x55181512), Offset(px, py), Size(s + 1f, 2.8f * u))
+        // Detailed window with mullions & optional nailed boards
+        drawRect(Color(0xFF211E1A), Offset(px + 3.6f * u, py + 3.8f * u), Size(8.8f * u, 6.2f * u))
+        drawRect(Color(0xFF3B4347), Offset(px + 4.4f * u, py + 4.6f * u), Size(7.2f * u, 4.6f * u))
+        drawRect(Color(0xFF626E73).copy(alpha = 0.35f), Offset(px + 4.8f * u, py + 4.9f * u), Size(2.4f * u, 4f * u))
+        drawRect(Color(0xFF6B5E50), Offset(px + 7.6f * u, py + 4.6f * u), Size(0.9f * u, 4.6f * u))
+        drawRect(Color(0xFF6B5E50), Offset(px + 4.4f * u, py + 6.7f * u), Size(7.2f * u, 0.8f * u))
+        if (h % 3 == 0) {
+            drawLine(Color(0xFF7D5D40), Offset(px + 3f * u, py + 5f * u), Offset(px + 13f * u, py + 8.6f * u), strokeWidth = 1.6f * u)
+        }
+        drawRect(Color(0xFF474038), Offset(px + 3f * u, py + 10f * u), Size(10f * u, 1.3f * u))
+        if (h % 5 == 0) {
+            drawRect(Color(0xFFCFA530), Offset(px + 12.8f * u, py + 6.2f * u), Size(2.2f * u, 2.2f * u))
+        }
+    } else {
+        val roofTop = when (region) {
+            RegionId.PUEBLO -> Color(0xFF6D5A4B)
+            RegionId.GRANJAS -> Color(0xFF6C4A3F)
+            RegionId.ZONA_ROJA -> Color(0xFF4C5147)
+            else -> Color(0xFF5D5B57)
+        }
+        val shade = roofTop.copy(red = roofTop.red * 0.76f, green = roofTop.green * 0.76f, blue = roofTop.blue * 0.76f)
+        drawRect(outline, Offset(px, py), Size(s + 1f, s + 1f))
+        drawRect(roofTop, Offset(px + 0.5f * u, py + 0.8f * u), Size(s - u, s - u))
+        for (i in 0..7) {
+            drawRect(shade, Offset(px + i * 2f * u, py + u), Size(0.8f * u, s - u))
+        }
+        drawRect(Color(0xFF948573), Offset(px, py + 1.4f * u), Size(s + 1f, 1.5f * u))
+    }
+}
+
+private fun DrawScope.drawBuildingRoof(
+    region: RegionId, gx: Int, gy: Int, px: Float, py: Float, s: Float, u: Float, h: Int, pulse: Float, outline: Color,
+) {
+    val roofMain = when (region) {
+        RegionId.PUEBLO -> Color(0xFF635346)
+        RegionId.GRANJAS -> Color(0xFF634338)
+        RegionId.ZONA_ROJA -> Color(0xFF474C42)
+        else -> Color(0xFF55534F)
+    }
+    val dark = roofMain.copy(red = roofMain.red * 0.72f, green = roofMain.green * 0.72f, blue = roofMain.blue * 0.72f)
+    val hi = roofMain.copy(red = (roofMain.red * 1.18f).coerceAtMost(1f), green = (roofMain.green * 1.18f).coerceAtMost(1f), blue = (roofMain.blue * 1.18f).coerceAtMost(1f))
+    drawRect(roofMain, Offset(px, py), Size(s + 1f, s + 1f))
+    for (i in 0..7) drawRect(dark, Offset(px + i * 2f * u, py), Size(0.85f * u, s + 1f))
+    drawRect(dark.copy(alpha = 0.7f), Offset(px, py + 7.5f * u), Size(s + 1f, u))
+    if (h % 3 == 0) drawRect(Color(0xFF7B4A34).copy(alpha = 0.58f), Offset(px + 2.5f * u, py + 3.5f * u), Size(5.8f * u, 3.4f * u))
+    if (h % 5 == 0) {
+        drawRect(outline, Offset(px + 9.4f * u, py + 3.2f * u), Size(4.6f * u, 4.6f * u))
+        drawRect(hi, Offset(px + 10.1f * u, py + 3.9f * u), Size(3.2f * u, 3.2f * u))
+    }
+    if (h % 13 == 0) {
+        val bob = sin(pulse * 6.28f + gx).toFloat() * 0.7f * u
+        drawRect(Color(0xFF1A1918), Offset(px + 5 * u, py + 8 * u + bob), Size(2.4f * u, 1.5f * u))
+        drawRect(Color(0xFF1A1918), Offset(px + 6.6f * u, py + 7.1f * u + bob), Size(1.2f * u, 1.2f * u))
+    }
+}
+
+private fun DrawScope.drawOpenDoor(px: Float, py: Float, s: Float, u: Float, pulse: Float, outline: Color) {
+    drawRect(Color(0x52000000), Offset(px, py + s - 1f), Size(s + 1f, 3.6f * u))
+    drawRect(outline, Offset(px, py), Size(s + 1f, s + 1f))
+    drawRect(Color(0xFF7F766A), Offset(px + 0.5f * u, py + 0.5f * u), Size(s - u, s - u))
+    drawRect(Color(0xFF3A3E40), Offset(px + 0.5f * u, py + 1.2f * u), Size(s - u, 3.2f * u))
+    drawRect(Color(0xFF5D6367), Offset(px + 0.5f * u, py + 1.2f * u), Size(s - u, 1.2f * u))
+    drawRect(Color(0xFF1B1714), Offset(px + 2.8f * u, py + 4.4f * u), Size(10.4f * u, 11.6f * u))
+    drawRect(Color(0x4AD9A04C), Offset(px + 3.8f * u, py + 5.6f * u), Size(8.4f * u, 10.4f * u))
+    drawRect(Color(0xFF4F3E30), Offset(px + 2.4f * u, py + 4.4f * u), Size(1.2f * u, 11.6f * u))
+    drawRect(Color(0xFF4F3E30), Offset(px + 12.4f * u, py + 4.4f * u), Size(1.2f * u, 11.6f * u))
+    val gAlpha = 0.55f + abs(sin(pulse * Math.PI)).toFloat() * 0.45f
+    drawCircle(Color(0xFF9EE83B).copy(alpha = gAlpha), 2.0f * u, Offset(px + 8 * u, py + 10.2f * u))
+}
+
+private fun DrawScope.drawLockedDoor(px: Float, py: Float, s: Float, u: Float, locked: Boolean, outline: Color) {
+    drawRect(Color(0x52000000), Offset(px, py + s - 1f), Size(s + 1f, 3.6f * u))
+    drawRect(outline, Offset(px, py), Size(s + 1f, s + 1f))
+    drawRect(Color(0xFF756D62), Offset(px + 0.5f * u, py + 0.5f * u), Size(s - u, s - u))
+    drawRect(Color(0xFF443225), Offset(px + 2.8f * u, py + 3.2f * u), Size(10.4f * u, 12.8f * u))
+    drawRect(outline, Offset(px + 2.8f * u, py + 3.2f * u), Size(10.4f * u, 12.8f * u), style = Stroke(u * 0.9f))
+    // Iron lock plate
+    drawRect(Color(0xFF282420), Offset(px + 10.2f * u, py + 8.6f * u), Size(2.2f * u, 2.8f * u))
+    drawCircle(if (locked) Color(0xFFD94A4A) else Color(0xFF9EE83B), 2.0f * u, Offset(px + 8 * u, py + 10 * u))
+}
+
+/** Detailed crimson pickup / rusted sedan matching reference screenshot #2! */
+private fun DrawScope.drawDetailedVehicleBody(gx: Int, gy: Int, px: Float, py: Float, s: Float, u: Float, outline: Color) {
+    val isCrimsonPickup = (gx + gy) % 2 == 1
+    val paint = if (isCrimsonPickup) Color(0xFF7C322B) else Color(0xFF4D6A83)
+    val dark = paint.copy(red = paint.red * 0.68f, green = paint.green * 0.68f, blue = paint.blue * 0.68f)
+    val hi = paint.copy(red = (paint.red * 1.24f).coerceAtMost(1f), green = (paint.green * 1.24f).coerceAtMost(1f), blue = (paint.blue * 1.24f).coerceAtMost(1f))
+
+    // Wide cast ground shadow
+    drawOval(Color(0x66000000), Offset(px - 0.5f * u, py + 11.2f * u), Size(18f * u, 4.4f * u))
+    // Oversized rubber tires with hubs
+    drawCircle(Color(0xFF171514), 2.5f * u, Offset(px + 4.2f * u, py + 12.2f * u))
+    drawCircle(Color(0xFF54504A), 1.0f * u, Offset(px + 4.2f * u, py + 12.2f * u))
+    drawCircle(Color(0xFF171514), 2.5f * u, Offset(px + 13.0f * u, py + 12.2f * u))
+    drawCircle(Color(0xFF54504A), 1.0f * u, Offset(px + 13.0f * u, py + 12.2f * u))
+
+    // Larger multi-layer chassis spanning slightly past tile edge
+    drawRoundRect(outline, Offset(px - 0.5f * u, py + 4.5f * u), Size(17.5f * u, 7.6f * u), CornerRadius(2 * u))
+    drawRoundRect(paint, Offset(px, py + 5.1f * u), Size(16.6f * u, 6.4f * u), CornerRadius(1.5f * u))
+    drawRoundRect(dark, Offset(px, py + 8.9f * u), Size(16.6f * u, 2.5f * u), CornerRadius(1f * u))
+    drawRect(hi.copy(alpha = 0.7f), Offset(px + 1f * u, py + 5.4f * u), Size(14f * u, 1.0f * u))
+    // Cabin & windshield sheen
+    drawRoundRect(outline, Offset(px + 2.8f * u, py + 1.0f * u), Size(12f * u, 4.8f * u), CornerRadius(2 * u))
+    drawRoundRect(paint, Offset(px + 3.4f * u, py + 1.6f * u), Size(10.8f * u, 3.6f * u), CornerRadius(1.5f * u))
+    drawRect(Color(0xFF282E33), Offset(px + 4.3f * u, py + 2.2f * u), Size(9f * u, 2.4f * u))
+    drawLine(Color(0x6692A8B5), Offset(px + 5.2f * u, py + 2.4f * u), Offset(px + 7.2f * u, py + 4.4f * u), strokeWidth = 0.8f * u)
+    // Side mirror, chrome bumper, rust blotch & warm headlight
+    drawRect(outline, Offset(px + 2.2f * u, py + 3.9f * u), Size(1.3f * u, 1.3f * u))
+    drawRect(Color(0xFF6B422E).copy(alpha = 0.75f), Offset(px + 0.8f * u, py + 5.6f * u), Size(2.8f * u, 2.3f * u))
+    drawRect(Color(0xFFDEC98E), Offset(px + 0.2f * u, py + 6.9f * u), Size(1.5f * u, 2.0f * u))
+    drawRect(Color(0xFF3F3D3A), Offset(px - 0.6f * u, py + 9.4f * u), Size(2.2f * u, 1.8f * u))
+}
+
+private fun DrawScope.drawDetailedVehicleTrunk(
+    gx: Int, gy: Int, px: Float, py: Float, s: Float, u: Float, pulse: Float, lock: LockedDoorOrTrunk?, outline: Color,
+) {
+    val isCrimsonPickup = (gx + gy) % 2 == 0
+    val paint = if (isCrimsonPickup) Color(0xFF7C322B) else Color(0xFF4D6A83)
+    drawOval(Color(0x60000000), Offset(px - 0.5f * u, py + 11.2f * u), Size(15.5f * u, 4.2f * u))
+    drawCircle(Color(0xFF171514), 2.5f * u, Offset(px + 8.5f * u, py + 12.2f * u))
+    drawCircle(Color(0xFF54504A), 1.0f * u, Offset(px + 8.5f * u, py + 12.2f * u))
+    drawRoundRect(outline, Offset(px - 0.5f * u, py + 4.5f * u), Size(15f * u, 7.6f * u), CornerRadius(2 * u))
+    drawRoundRect(paint, Offset(px - 0.5f * u, py + 5.1f * u), Size(14.2f * u, 6.4f * u), CornerRadius(1.5f * u))
+    // Tailgate & taillight
+    drawRect(Color(0xFF9C2D27), Offset(px + 12.3f * u, py + 6.6f * u), Size(1.4f * u, 2.2f * u))
+    drawRect(Color(0xFF3F3D3A), Offset(px + 12.8f * u, py + 9.4f * u), Size(2.0f * u, 1.8f * u))
+    if (lock != null && !lock.trunkLooted) {
+        val glow = Color(0xFF9EE83B)
+        drawCircle(glow.copy(alpha = 0.22f + abs(sin(pulse * Math.PI)).toFloat() * 0.25f), 5.6f * u, Offset(px + 7.5f * u, py + 5.5f * u))
+        drawRect(outline, Offset(px + 4.2f * u, py + 2.8f * u), Size(6.6f * u, 5.4f * u))
+        drawRect(Color(0xFF8C6B42), Offset(px + 4.8f * u, py + 3.4f * u), Size(5.4f * u, 4.2f * u))
+        drawRect(glow, Offset(px + 4.2f * u, py + 2.8f * u), Size(6.6f * u, 5.4f * u), style = Stroke(u * 0.7f))
+    }
+}
+
+/** Rusted twin-head highway streetlamp modeled directly after reference screenshot #2! */
+private fun DrawScope.drawTwinStreetLight(px: Float, py: Float, s: Float, u: Float, pulse: Float, outline: Color) {
+    drawOval(Color(0x4D000000), Offset(px + 4.5f * u, py + 12.2f * u), Size(7.5f * u, 2.8f * u))
+    // Concrete base + slender weathered pole
+    drawRect(outline, Offset(px + 6.5f * u, py + 10.6f * u), Size(3.2f * u, 3.4f * u))
+    drawRect(Color(0xFF6B655D), Offset(px + 7.0f * u, py + 11.0f * u), Size(2.2f * u, 2.6f * u))
+    drawRect(outline, Offset(px + 7.1f * u, py - 4.5f * u), Size(2.0f * u, 16.0f * u))
+    drawRect(Color(0xFF7D7872), Offset(px + 7.5f * u, py - 4.2f * u), Size(1.2f * u, 15.2f * u))
+    // Curved twin lamp arms
+    drawLine(Color(0xFF66615C), Offset(px + 8 * u, py - 3.6f * u), Offset(px + 2.5f * u, py - 5.2f * u), strokeWidth = 1.4f * u)
+    drawLine(Color(0xFF66615C), Offset(px + 8 * u, py - 3.6f * u), Offset(px + 13.5f * u, py - 5.2f * u), strokeWidth = 1.4f * u)
+    // Lamp hoods + faint amber sodium flicker
+    drawOval(outline, Offset(px + 0.8f * u, py - 6.0f * u), Size(3.8f * u, 2.0f * u))
+    drawOval(outline, Offset(px + 11.4f * u, py - 6.0f * u), Size(3.8f * u, 2.0f * u))
+    val glow = 0.08f + abs(sin(pulse * 6.28f)).toFloat() * 0.06f
+    drawCircle(Color(0xFFF5D88A).copy(alpha = glow), 4.2f * u, Offset(px + 2.7f * u, py - 4.5f * u))
+    drawCircle(Color(0xFFF5D88A).copy(alpha = glow), 4.2f * u, Offset(px + 13.3f * u, py - 4.5f * u))
+}
+
+private fun DrawScope.drawPowerPole(px: Float, py: Float, u: Float, outline: Color) {
+    drawOval(Color(0x52000000), Offset(px + 4.8f * u, py + 12.2f * u), Size(8.4f * u, 2.6f * u))
+    drawRect(outline, Offset(px + 6.7f * u, py - 2.0f * u), Size(2.7f * u, 16.0f * u))
+    drawRect(Color(0xFF6E5843), Offset(px + 7.2f * u, py - 1.6f * u), Size(1.7f * u, 15.2f * u))
+    drawRect(outline, Offset(px + 2.2f * u, py + 0.6f * u), Size(11.6f * u, 1.9f * u))
+    drawRect(Color(0xFF5C4A3A), Offset(px + 2.6f * u, py + 0.9f * u), Size(10.8f * u, 1.3f * u))
+    drawRect(Color(0xFFB6B8B0), Offset(px + 3.2f * u, py - 0.1f * u), Size(1.2f * u, 1.1f * u))
+    drawRect(Color(0xFFB6B8B0), Offset(px + 11.6f * u, py - 0.1f * u), Size(1.2f * u, 1.1f * u))
+}
+
+/** Clustered wild olive/orange-red berry tufts matching reference screenshot #2! */
+private fun DrawScope.drawBerryBush(px: Float, py: Float, u: Float, h: Int) {
+    val ox = (3 + (h % 6)) * u
+    val oy = (5 + ((h / 5) % 5)) * u
+    drawRect(Color(0xFF474A36), Offset(px + ox, py + oy + 2 * u), Size(u, 3.2f * u))
+    drawRect(Color(0xFF5E6345), Offset(px + ox + 1.5f * u, py + oy + u), Size(u, 4f * u))
+    drawRect(Color(0xFF474A36), Offset(px + ox + 3f * u, py + oy + 2.2f * u), Size(u, 3f * u))
+    drawCircle(Color(0xFFC4522E), 1.1f * u, Offset(px + ox + 0.6f * u, py + oy + 1.8f * u))
+    drawCircle(Color(0xFFD96A36), 1.0f * u, Offset(px + ox + 2.2f * u, py + oy + 0.8f * u))
+    drawCircle(Color(0xFFB84829), 0.9f * u, Offset(px + ox + 3.6f * u, py + oy + 2.1f * u))
+}
+
+/** Weathered cardboard, oil stains & rubble scattered on wasteland roads. */
+private fun DrawScope.drawTrashDebris(px: Float, py: Float, u: Float, h: Int) {
+    if (h % 2 == 0) {
+        drawOval(Color(0x55221E1A), Offset(px + 3 * u, py + 6 * u), Size(10 * u, 5 * u))
+        drawRect(Color(0xFF8C7A63), Offset(px + 4.5f * u, py + 6.5f * u), Size(4.8f * u, 3.6f * u))
+        drawRect(Color(0xFF665745), Offset(px + 5.2f * u, py + 7.2f * u), Size(3.2f * u, 1.8f * u))
+    } else {
+        drawRect(Color(0xFFACA498), Offset(px + 5 * u, py + 8 * u), Size(3.2f * u, 2.2f * u))
+        drawRect(Color(0xFF7D746A), Offset(px + 9.2f * u, py + 9.4f * u), Size(2.4f * u, 1.8f * u))
+    }
+}
+
+private fun DrawScope.drawGasPump(px: Float, py: Float, u: Float, outline: Color) {
+    drawOval(Color(0x55000000), Offset(px + 1.8f * u, py + 11.4f * u), Size(12.4f * u, 3.8f * u))
+    drawRect(Color(0xFF4D4A44), Offset(px + 1.8f * u, py + 10.8f * u), Size(12.4f * u, 2.6f * u))
+    drawRect(outline, Offset(px + 4.2f * u, py + 2f * u), Size(7.6f * u, 10.4f * u))
+    drawRect(Color(0xFF7A4038), Offset(px + 4.9f * u, py + 2.7f * u), Size(6.2f * u, 9.0f * u))
+    drawRect(Color(0xFFB5ACA0), Offset(px + 5.5f * u, py + 3.6f * u), Size(5.0f * u, 3.4f * u))
+    drawRect(Color(0xFF282623), Offset(px + 6.1f * u, py + 4.3f * u), Size(3.8f * u, 1.9f * u))
+    drawLine(Color(0xFF1F1D1B), Offset(px + 11.2f * u, py + 6 * u), Offset(px + 12.6f * u, py + 10.4f * u), strokeWidth = 1.2f * u)
+}
+
+private fun DrawScope.drawSupplyStall(px: Float, py: Float, u: Float, outline: Color) {
+    drawRect(Color(0x55000000), Offset(px + 0.8f * u, py + 12.5f * u), Size(14.4f * u, 3.2f * u))
+    drawRect(outline, Offset(px + 1.4f * u, py + 3.2f * u), Size(13.2f * u, 10.8f * u))
+    drawRect(Color(0xFF5A4E42), Offset(px + 2.2f * u, py + 7.5f * u), Size(11.6f * u, 5.8f * u))
+    drawRect(Color(0xFF6B5349), Offset(px + u, py + 2f * u), Size(14 * u, 4.6f * u))
+    drawRect(Color(0xFF9C9182), Offset(px + 4.5f * u, py + 2f * u), Size(2.4f * u, 4.6f * u))
+    drawRect(Color(0xFF9C9182), Offset(px + 9.5f * u, py + 2f * u), Size(2.4f * u, 4.6f * u))
+    drawRect(Color(0xFF332A22), Offset(px + 2 * u, py + 6.6f * u), Size(12 * u, 1.2f * u))
+}
+
+private fun DrawScope.drawCutStump(px: Float, py: Float, u: Float, outline: Color) {
+    drawOval(Color(0x46000000), Offset(px + 3.8f * u, py + 9.5f * u), Size(8.4f * u, 3.5f * u))
+    drawRect(outline, Offset(px + 4.8f * u, py + 6.2f * u), Size(6.4f * u, 5.4f * u))
+    drawRect(Color(0xFF524030), Offset(px + 5.4f * u, py + 6.8f * u), Size(5.2f * u, 4.2f * u))
+    drawRect(Color(0xFF8C7358), Offset(px + 5.4f * u, py + 6.2f * u), Size(5.2f * u, 2.3f * u))
+    drawRect(Color(0xFF6B533E), Offset(px + 7 * u, py + 7.1f * u), Size(2 * u, 0.9f * u))
+}
+
+private fun DrawScope.drawDetailedTreeCluster(region: RegionId, px: Float, py: Float, u: Float, h: Int, outline: Color) {
+    drawOval(Color(0x5A000000), Offset(px + 1.5f * u, py + 11.4f * u), Size(13f * u, 4.2f * u))
+    drawRect(outline, Offset(px + 6.2f * u, py + 6.8f * u), Size(3.6f * u, 7.2f * u))
+    drawRect(Color(0xFF4D3E30), Offset(px + 6.8f * u, py + 7.1f * u), Size(2.4f * u, 6.4f * u))
+    if (region == RegionId.ZONA_ROJA || (region == RegionId.CARRETERA && h % 2 == 0)) {
+        // Twisted dead autumn/red-zone tree
+        drawLine(Color(0xFF3E352B), Offset(px + 8 * u, py + 7.8f * u), Offset(px + 2.5f * u, py + 2.5f * u), strokeWidth = 1.8f * u)
+        drawLine(Color(0xFF3E352B), Offset(px + 8 * u, py + 6.8f * u), Offset(px + 13.5f * u, py + 1.8f * u), strokeWidth = 1.6f * u)
+        drawLine(Color(0xFF3E352B), Offset(px + 5f * u, py + 5f * u), Offset(px + 5.8f * u, py + 1.2f * u), strokeWidth = 1.2f * u)
+    } else if (h % 3 == 0) {
+        // Tall layered conifer pine matching MiniDayZ forest clusters
+        val darkLeaf = Color(0xFF394230)
+        val midLeaf = Color(0xFF4D5740)
+        val hiLeaf = Color(0xFF646E52)
+        for (tier in 0..2) {
+            val ty = py + (6.6f - tier * 3.1f) * u
+            val hw = (6.8f - tier * 1.4f) * u
+            val tri = Path().apply {
+                moveTo(px + 8 * u - hw, ty + 3.4f * u)
+                lineTo(px + 8 * u, ty - 2.6f * u)
+                lineTo(px + 8 * u + hw, ty + 3.4f * u)
+                close()
+            }
+            drawPath(tri, outline, style = Stroke(u * 1.2f))
+            drawPath(tri, if (tier == 0) darkLeaf else if (tier == 1) midLeaf else hiLeaf)
+        }
+    } else {
+        // Full rounded olive-sage deciduous canopy with 3-tone shading
+        drawCircle(outline, 5.8f * u, Offset(px + 8 * u, py + 4.8f * u))
+        drawCircle(Color(0xFF474C38), 5.2f * u, Offset(px + 8 * u, py + 4.8f * u))
+        drawCircle(Color(0xFF5F6448), 3.9f * u, Offset(px + 6.4f * u, py + 3.5f * u))
+        drawCircle(Color(0xFF747856), 2.5f * u, Offset(px + 9.4f * u, py + 3.2f * u))
+        drawCircle(Color(0xFF414533), 2.2f * u, Offset(px + 10.6f * u, py + 6.5f * u))
+    }
+}
+
+private fun DrawScope.drawMossyBoulder(px: Float, py: Float, u: Float, outline: Color) {
+    drawOval(Color(0x52000000), Offset(px + 1.8f * u, py + 10.2f * u), Size(12.4f * u, 4.2f * u))
+    drawRoundRect(outline, Offset(px + 2f * u, py + 4.8f * u), Size(12f * u, 7.8f * u), CornerRadius(3 * u))
+    drawRoundRect(Color(0xFF6B6861), Offset(px + 2.6f * u, py + 5.4f * u), Size(10.8f * u, 6.6f * u), CornerRadius(2.5f * u))
+    drawRoundRect(Color(0xFF8E897E), Offset(px + 3.5f * u, py + 6f * u), Size(6.4f * u, 3.4f * u), CornerRadius(1.5f * u))
+    drawRect(Color(0xFF5A6542), Offset(px + 4 * u, py + 5.6f * u), Size(3.8f * u, 1.6f * u))
+    drawRect(Color(0xFF5A6542), Offset(px + 9.5f * u, py + 8.6f * u), Size(2.5f * u, 1.4f * u))
+}
+
+private fun DrawScope.drawWaterWell(px: Float, py: Float, u: Float, outline: Color) {
+    drawOval(Color(0x55000000), Offset(px + 1.8f * u, py + 9 * u), Size(12.4f * u, 5.2f * u))
+    drawCircle(outline, 6.4f * u, Offset(px + 8 * u, py + 9 * u))
+    drawCircle(Color(0xFF706D66), 5.8f * u, Offset(px + 8 * u, py + 9 * u))
+    drawCircle(Color(0xFF335C75), 3.8f * u, Offset(px + 8 * u, py + 9 * u))
+    drawRect(Color(0xFF5A402A), Offset(px + 2.2f * u, py + u), Size(1.6f * u, 8 * u))
+    drawRect(Color(0xFF5A402A), Offset(px + 12.2f * u, py + u), Size(1.6f * u, 8 * u))
+    drawRect(Color(0xFF735036), Offset(px + u, py + 0.6f * u), Size(14 * u, 2.2f * u))
+}
+
+private fun DrawScope.drawDetailedBusHalf(px: Float, py: Float, s: Float, u: Float, isLeft: Boolean) {
+    val outline = Color(0xFF1F1D1A)
+    val cream = Color(0xFF9C968B)
+    val shade = Color(0xFF7D786F)
+    val busRed = Color(0xFF752F29)
+    val rust = Color(0xFF593827)
+
+    drawRect(Color(0x5E000000), Offset(px, py + 11.4f * u), Size(s + 1f, 3.8f * u))
+    val tireX = if (isLeft) px + 6 * u else px + 10 * u
+    drawCircle(Color(0xFF181614), 2.6f * u, Offset(tireX, py + 12.2f * u))
+    drawCircle(Color(0xFF4C4742), 1.1f * u, Offset(tireX, py + 12.2f * u))
+
+    val leftPad = if (isLeft) 0.5f * u else 0f
+    val width = s - 0.5f * u + 1f
+    drawRect(outline, Offset(px + leftPad, py + 1.2f * u), Size(width, 11.0f * u))
+    drawRect(cream, Offset(px + leftPad + (if (isLeft) 0.6f * u else 0f), py + 1.8f * u), Size(width - 0.6f * u, 5.6f * u))
+    drawRect(shade, Offset(px + leftPad + (if (isLeft) 0.6f * u else 0f), py + 1.8f * u), Size(width - 0.6f * u, 1.4f * u))
+    drawRect(busRed, Offset(px + leftPad + (if (isLeft) 0.6f * u else 0f), py + 7.4f * u), Size(width - 0.6f * u, 4.0f * u))
+    drawRect(rust.copy(alpha = 0.7f), Offset(px + (if (isLeft) 2 else 9) * u, py + 6.4f * u), Size(3.6f * u, 2.3f * u))
+
+    val winStart = if (isLeft) 2.2f else 0.8f
+    for (w in 0..2) {
+        val wx = px + (winStart + w * 4.4f) * u
+        if (wx + 3.4f * u <= px + s + 1f) {
+            drawRect(outline, Offset(wx, py + 3.6f * u), Size(3.4f * u, 3.4f * u))
+            drawRect(Color(0xFF282E30), Offset(wx + 0.4f * u, py + 4f * u), Size(2.6f * u, 2.6f * u))
+        }
+    }
+    if (isLeft) {
+        drawRect(Color(0xFFDEC98E), Offset(px + 0.8f * u, py + 8.6f * u), Size(1.4f * u, 1.8f * u))
+        drawRect(Color(0xFF33302D), Offset(px, py + 10.6f * u), Size(2.2f * u, 1.6f * u))
+    } else {
+        drawRect(Color(0xFF9C2D27), Offset(px + 13.8f * u, py + 8.6f * u), Size(1.4f * u, 1.8f * u))
+        drawRect(Color(0xFF33302D), Offset(px + 13.8f * u, py + 10.6f * u), Size(2.2f * u, 1.6f * u))
+    }
+}
+
+/** Sagging dark power cables connecting visible utility poles along y=13. */
+fun DrawScope.drawWorldOverheadPowerLines(
+    originX: Float,
+    originY: Float,
+    s: Float,
+    revealedCells: Set<Int>,
+    minX: Int,
+    maxX: Int,
+    minY: Int,
+    maxY: Int,
+) {
+    if (13 !in minY..maxY) return
+    val poles = listOf(3, 10, 22, 29, 37, 47, 53)
+    val wireColor = Color(0x6B1A1714)
+    for (i in 0 until poles.size - 1) {
+        val x1 = poles[i]
+        val x2 = poles[i + 1]
+        if (x2 < minX - 1 || x1 > maxX + 1) continue
+        if (WorldMapData.cellKey(x1, 13) !in revealedCells && WorldMapData.cellKey(x2, 13) !in revealedCells) continue
+        val p1 = Offset(originX + (x1 + 0.5f) * s, originY + 13.06f * s)
+        val p2 = Offset(originX + (x2 + 0.5f) * s, originY + 13.06f * s)
+        val sag = Path().apply {
+            moveTo(p1.x, p1.y)
+            quadraticTo((p1.x + p2.x) / 2f, p1.y + s * 0.45f, p2.x, p2.y)
+        }
+        drawPath(sag, wireColor, style = Stroke(width = (s * 0.025f).coerceIn(1.5f, 3.2f)))
+    }
+}

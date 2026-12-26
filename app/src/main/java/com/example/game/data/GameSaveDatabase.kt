@@ -101,6 +101,12 @@ data class SavedGameSnapshot(
     val hiddenKeys: List<HiddenKeySpot> = emptyList(),
     val lockables: Map<String, LockedDoorOrTrunk> = emptyMap(),
     val interiorRooms: Map<String, InteriorRoom> = emptyMap(),
+    val mapVersion: Int = 1,
+    val playTimeSec: Int = 0,
+    val ratsDefeated: Int = 0,
+    val exploredHouseIds: List<String> = emptyList(),
+    val itemsLooted: Int = 0,
+    val distanceWalked: Float = 0f,
 )
 
 class GameSaveRepository(context: Context) {

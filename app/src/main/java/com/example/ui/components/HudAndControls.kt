@@ -91,6 +91,7 @@ import com.example.ui.theme.TacticalText
 import com.example.ui.theme.TacticalTextMuted
 import com.example.ui.theme.WaterBlue
 import java.util.Locale
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
@@ -112,7 +113,7 @@ fun TacticalTopHud(
     onReturnTitle: () -> Unit,
     onOpenMap: () -> Unit,
     onOpenGeiger: () -> Unit,
-    onOpenInventory: () -> Unit,
+    onOpenStats: () -> Unit,
     onZoomIn: () -> Unit,
     onZoomOut: () -> Unit,
     modifier: Modifier = Modifier,
@@ -137,7 +138,7 @@ fun TacticalTopHud(
             verticalAlignment = Alignment.Top,
         ) {
             Surface(
-                onClick = onOpenInventory,
+                onClick = onOpenStats,
                 color = Color(0xFF282520),
                 shape = RoundedCornerShape(8.dp),
                 modifier = Modifier
@@ -148,7 +149,7 @@ fun TacticalTopHud(
                 Box(modifier = Modifier.fillMaxSize()) {
                     Image(
                         painter = painterResource(id = R.drawable.portrait_player),
-                        contentDescription = "Perfil del jugador",
+                        contentDescription = "Estadísticas del personaje",
                         modifier = Modifier.fillMaxSize().padding(2.dp).clip(RoundedCornerShape(6.dp)),
                     )
                     // Subtle live HP strip along bottom edge of portrait frame
@@ -292,8 +293,13 @@ fun TacticalTopHud(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
         ) {
-            if (state.mode == GameMode.PLAYING_3D) {
-                val roomTitle = state.interiorRooms[state.currentInteriorId]?.title.orEmpty()
+            if (state.mode == GameMode.PLAYING_INTERIOR) {
+                val room = state.interiorRooms[state.currentInteriorId]
+                val roomLabel = if (room != null) {
+                    "${room.title} · ${room.style.displayName} (2 hab.)"
+                } else {
+                    "Interior"
+                }
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
@@ -301,7 +307,7 @@ fun TacticalTopHud(
                         .border(1.dp, GeigerGreen.copy(alpha = 0.8f), RoundedCornerShape(6.dp))
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                 ) {
-                    Text("3D · $roomTitle (arrastra para girar)", style = MaterialTheme.typography.labelSmall, color = GeigerGreen)
+                    Text(roomLabel, style = MaterialTheme.typography.labelSmall, color = GeigerGreen, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             AnimatedVisibility(visible = state.noticeMessage != null, enter = fadeIn(), exit = fadeOut()) {
@@ -374,7 +380,7 @@ fun TacticalTopHud(
                     }
 
                     // Player direction arrow
-                    val ang = if (state.mode == GameMode.PLAYING_3D) state.interiorAngle else -Math.PI.toFloat() / 2f
+                    val ang = atan2(state.playerFacingY, state.playerFacingX)
                     val tip = Offset(cx + cos(ang) * 7f, cy + sin(ang) * 7f)
                     val left = Offset(cx + cos(ang + 2.4f) * 6f, cy + sin(ang + 2.4f) * 6f)
                     val right = Offset(cx + cos(ang - 2.4f) * 6f, cy + sin(ang - 2.4f) * 6f)
@@ -435,7 +441,7 @@ fun BottomControlsOverlay(
     onToggleFlashlight: () -> Unit,
     onToggleSprint: () -> Unit,
     onHotbarClick: (String) -> Unit,
-    onExit3D: () -> Unit,
+    onExitInterior: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -454,12 +460,19 @@ fun BottomControlsOverlay(
             )
 
             if (state.maxStatus == MaxStatus.FOLLOWING) {
+                val hasKeyAlert = state.maxFoundKeyPos != null
+                val alertBorder = if (hasKeyAlert) GeigerAmber else Color(0xFFD9B46E).copy(alpha = 0.8f)
+                val alertBody = when {
+                    hasKeyAlert && state.maxFoundKeyDir.isNotBlank() ->
+                        "¡Llave ${state.maxFoundKeyDir} (${state.maxFoundKeyDist} m)!"
+                    else -> state.maxAlertText ?: "Max está bien"
+                }
                 Surface(
-                    color = TacticalSurface.copy(alpha = 0.86f),
+                    color = if (hasKeyAlert) Color(0xEB2A2112) else TacticalSurface.copy(alpha = 0.86f),
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
-                        .width(126.dp)
-                        .border(1.dp, Color(0xFFD9B46E).copy(alpha = 0.8f), RoundedCornerShape(8.dp)),
+                        .width(if (hasKeyAlert) 152.dp else 126.dp)
+                        .border(if (hasKeyAlert) 1.6.dp else 1.dp, alertBorder, RoundedCornerShape(8.dp)),
                 ) {
                     Column(modifier = Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -469,15 +482,22 @@ fun BottomControlsOverlay(
                                 modifier = Modifier.size(28.dp).clip(CircleShape).border(1.dp, Color(0xFFFFD447), CircleShape),
                             )
                             Column {
-                                Text("MAX", style = MaterialTheme.typography.labelSmall, color = Color(0xFFFFD447), fontWeight = FontWeight.Bold)
+                                Text(
+                                    if (hasKeyAlert) "MAX · ¡LLAVE!" else "MAX",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (hasKeyAlert) GeigerAmber else Color(0xFFFFD447),
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                )
                                 Box(modifier = Modifier.width(66.dp).height(4.dp).background(GeigerRed, RoundedCornerShape(2.dp)))
                             }
                         }
                         Text(
-                            text = state.maxAlertText ?: "Max está bien",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
-                            color = TacticalTextMuted,
-                            maxLines = 1,
+                            text = alertBody,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp),
+                            color = if (hasKeyAlert) Color(0xFFFFE599) else TacticalTextMuted,
+                            fontWeight = if (hasKeyAlert) FontWeight.Bold else FontWeight.Normal,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
@@ -553,9 +573,9 @@ fun BottomControlsOverlay(
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                if (state.mode == GameMode.PLAYING_3D) {
+                if (state.mode == GameMode.PLAYING_INTERIOR) {
                     MiniActionChip(Icons.Default.FlashlightOn, if (state.isFlashlightOn) "ON" else "OFF", if (state.isFlashlightOn) Color(0xFFFFEE96) else TacticalTextMuted, "flashlight_button", onToggleFlashlight)
-                    MiniActionChip(Icons.AutoMirrored.Filled.ArrowBack, "Salir", GeigerAmber, "exit_3d_button", onExit3D)
+                    MiniActionChip(Icons.AutoMirrored.Filled.ArrowBack, "Salir", GeigerAmber, "exit_interior_button", onExitInterior)
                 } else {
                     MiniActionChip(Icons.AutoMirrored.Filled.DirectionsRun, if (state.isSprinting) "RUN" else "Cam", if (state.isSprinting) GeigerGreen else TacticalTextMuted, "sprint_button", onToggleSprint)
                 }

@@ -230,9 +230,11 @@ private fun TopBackpackBar(state: GameUiState) {
             Icon(Icons.Default.Shield, null, tint = if (state.radProtectionPct > 0) WaterBlue else InvMuted, modifier = Modifier.size(16.dp))
             Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    "CARGA: ${state.usedSlots} / ${state.maxSlots} esp.",
+                    "CARGA: ${state.usedSlots} / ${state.maxSlots} esp. · Equipo (arma/traje/máscara/mochila) libre",
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
                     color = InvText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Box(
                     modifier = Modifier

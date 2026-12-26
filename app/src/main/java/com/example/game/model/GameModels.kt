@@ -87,12 +87,23 @@ enum class TileType(val walkable: Boolean = true, val isWater: Boolean = false) 
     POWER_POLE(false),
     STUMP(true),
     STALL(false),
+    STREET_LIGHT(false),
+    BERRY_BUSH(true),
+    TRASH_DEBRIS(true),
+}
+
+enum class HouseStyle(val displayName: String) {
+    RESIDENCIAL("Residencial"),
+    RADIO_OFICINA("Oficina / Radio"),
+    TIENDA_GASOLINERA("Tienda / Gasolinera"),
+    CLINICA_GRANJA("Clínica / Granja"),
+    ALMACEN_BUNKER("Almacén / Búnker"),
 }
 
 enum class GameMode {
     TITLE,
     PLAYING_2D,
-    PLAYING_3D,
+    PLAYING_INTERIOR,
     GAME_OVER,
 }
 
@@ -104,6 +115,7 @@ enum class ActiveOverlay {
     WATER_PURIFIER,
     LOOT_CONTAINER,
     SETTINGS,
+    PLAYER_STATS,
 }
 
 enum class BuffType(val label: String) {
@@ -217,15 +229,28 @@ data class InteriorRoom(
     val isRadioStation: Boolean = false,
     val containers: List<InteriorContainer>,
     val rats: List<RatEnemy> = emptyList(),
+    // 2D cutaway interior layout: 2 connected rooms + 5 distinct styles
+    val style: HouseStyle = HouseStyle.RESIDENCIAL,
+    val room1Label: String = "Sala principal",
+    val room2Label: String = "Habitación",
+    val dividerX: Float = 5.0f,
+    val doorGapTop: Float = 2.6f,
+    val doorGapBottom: Float = 4.3f,
+    val floor2ColorHex: Long = 0xFF262320,
+    val worldOriginX: Int = 0,
+    val worldOriginY: Int = 0,
+    val worldFootprintW: Int = 6,
+    val worldFootprintH: Int = 4,
 )
 
 data class HiddenKeySpot(
     val id: String,
     val worldX: Int,
     val worldY: Int,
-    val kind: String, // "piedra", "césped", "maceta"
+    val kind: String, // "piedra", "césped", "maceta", "escombros"
     val found: Boolean = false,
     val keyLabel: String = "Llave oxidada",
+    val targetLockableId: String? = null,
 )
 
 data class LockedDoorOrTrunk(
@@ -289,12 +314,23 @@ data class GameUiState(
     val buffs: List<ActiveBuff> = emptyList(),
     val isFlashlightOn: Boolean = true,
 
-    // Max companion
+    // Max companion & upgraded key-finder beacon
     val maxStatus: MaxStatus = MaxStatus.UNFOUND,
     val maxX: Float = 6.5f,
     val maxY: Float = 8.5f,
     val maxAlertText: String? = null,
+    val maxFoundKeyPos: Pair<Int, Int>? = null,
+    val maxFoundKeyLabel: String? = null,
+    val maxFoundKeyDist: Int = 0,
+    val maxFoundKeyDir: String = "",
     val heardPuppyCry: Boolean = false,
+
+    // Player exploration statistics
+    val playTimeSec: Int = 0,
+    val ratsDefeated: Int = 0,
+    val exploredHouseIds: Set<String> = emptySet(),
+    val itemsLooted: Int = 0,
+    val distanceWalked: Float = 0f,
 
     // Tutorial & story flags
     val tutorialStep: Int = 0, // 0 radio, 1 geiger, 2 key, 3 hear max, 4 rescue max, 5 free explore

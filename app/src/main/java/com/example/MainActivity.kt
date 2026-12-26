@@ -1,10 +1,17 @@
 package com.example
 
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -40,12 +48,13 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.game.GameViewModel
 import com.example.game.model.ActiveOverlay
 import com.example.game.model.GameMode
+import com.example.game.update.GitHubUpdateChecker
 import com.example.ui.components.AudioSettingsOverlay
 import com.example.ui.components.BottomControlsOverlay
 import com.example.ui.components.DialogueCard
 import com.example.ui.components.GeigerOverlay
-import com.example.ui.components.Interior3DCanvas
 import com.example.ui.components.LootContainerOverlay
+import com.example.ui.components.PlayerStatsOverlay
 import com.example.ui.components.SurvivalBackpackOverlay
 import com.example.ui.components.TacticalTopHud
 import com.example.ui.components.WaterPurifierOverlay
@@ -64,10 +73,33 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        enableImmersiveFullscreen()
         setContent {
             ZonaCeroTheme {
                 ZonaCeroApp()
             }
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            enableImmersiveFullscreen()
+        }
+    }
+
+    private fun enableImmersiveFullscreen() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.systemBars())
         }
     }
 }
@@ -75,6 +107,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun ZonaCeroApp(viewModel: GameViewModel = viewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val updateState by viewModel.updateState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
     // Pause wind/battle music & SFX when the app moves to background
@@ -90,12 +124,12 @@ private fun ZonaCeroApp(viewModel: GameViewModel = viewModel()) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // Proper back navigation for modals, 3D interiors, and sub-screens
+    // Proper back navigation for modals, 2D cutaway interiors, and sub-screens
     BackHandler(enabled = state.mode != GameMode.TITLE || state.activeOverlay != ActiveOverlay.NONE) {
         when {
             state.dialogueQueue.isNotEmpty() -> viewModel.advanceDialogue()
             state.activeOverlay != ActiveOverlay.NONE -> viewModel.closeOverlay()
-            state.mode == GameMode.PLAYING_3D -> viewModel.exitInterior()
+            state.mode == GameMode.PLAYING_INTERIOR -> viewModel.exitInterior()
             else -> viewModel.returnToTitle()
         }
     }
@@ -109,27 +143,15 @@ private fun ZonaCeroApp(viewModel: GameViewModel = viewModel()) {
                 onOpenSettings = { viewModel.openOverlay(ActiveOverlay.SETTINGS) },
             )
 
-            GameMode.PLAYING_2D, GameMode.PLAYING_3D -> {
-                // Full-bleed game world (2D pixel-art overworld OR decorated 3D first-person room)
-                if (state.mode == GameMode.PLAYING_2D) {
-                    World2DCanvas(
-                        state = state,
-                        worldGrid = viewModel.worldGrid,
-                        onTapWorld = viewModel::triggerContextualAction,
-                    )
-                } else {
-                    val room = state.interiorRooms[state.currentInteriorId]
-                    if (room != null) {
-                        Interior3DCanvas(
-                            state = state,
-                            room = room,
-                            onDragTurn = viewModel::addTurnDelta,
-                            onTapInteract = viewModel::triggerContextualAction,
-                        )
-                    }
-                }
+            GameMode.PLAYING_2D, GameMode.PLAYING_INTERIOR -> {
+                // Unified 2D pixel-art world + embedded cutaway 2-room interior with smooth auto-zoom
+                World2DCanvas(
+                    state = state,
+                    worldGrid = viewModel.worldGrid,
+                    onTapWorld = viewModel::triggerContextualAction,
+                )
 
-                // Top horizontal HUD (Radiation meter + vitals + zoom + / - + circular minimap radar)
+                // Top horizontal HUD (Portrait->Stats + Radiation meter + vitals + zoom + / - + circular minimap radar)
                 TacticalTopHud(
                     state = state,
                     worldGrid = viewModel.worldGrid,
@@ -138,7 +160,7 @@ private fun ZonaCeroApp(viewModel: GameViewModel = viewModel()) {
                     onReturnTitle = viewModel::returnToTitle,
                     onOpenMap = { viewModel.openOverlay(ActiveOverlay.MAP) },
                     onOpenGeiger = { viewModel.openOverlay(ActiveOverlay.GEIGER) },
-                    onOpenInventory = { viewModel.openOverlay(ActiveOverlay.INVENTORY) },
+                    onOpenStats = { viewModel.openOverlay(ActiveOverlay.PLAYER_STATS) },
                     onZoomIn = viewModel::zoomIn2D,
                     onZoomOut = viewModel::zoomOut2D,
                     modifier = Modifier.align(Alignment.TopCenter),
@@ -162,7 +184,7 @@ private fun ZonaCeroApp(viewModel: GameViewModel = viewModel()) {
                         onToggleFlashlight = viewModel::toggleFlashlight,
                         onToggleSprint = viewModel::toggleSprint,
                         onHotbarClick = viewModel::useOrEquipItem,
-                        onExit3D = viewModel::exitInterior,
+                        onExitInterior = viewModel::exitInterior,
                         modifier = Modifier.align(Alignment.BottomCenter),
                     )
                 }
@@ -196,6 +218,11 @@ private fun ZonaCeroApp(viewModel: GameViewModel = viewModel()) {
                         state = state,
                         onTakeItem = viewModel::takeLootItem,
                         onTakeAll = viewModel::takeAllLoot,
+                        onDismiss = viewModel::closeOverlay,
+                    )
+                    ActiveOverlay.PLAYER_STATS -> PlayerStatsOverlay(
+                        state = state,
+                        onOpenInventory = { viewModel.openOverlay(ActiveOverlay.INVENTORY) },
                         onDismiss = viewModel::closeOverlay,
                     )
                     ActiveOverlay.SETTINGS -> Unit // Rendered globally below so it works from Title too
@@ -249,14 +276,27 @@ private fun ZonaCeroApp(viewModel: GameViewModel = viewModel()) {
             }
         }
 
-        // Global audio settings modal (accessible from TitleScreen and in-game HUD)
+        // Global audio & updates settings modal (accessible from TitleScreen and in-game HUD)
         if (state.activeOverlay == ActiveOverlay.SETTINGS) {
             AudioSettingsOverlay(
                 settings = state.audioSettings,
+                updateState = updateState,
                 onUpdateSettings = viewModel::updateAudioSettings,
                 onResetDefaults = viewModel::resetAudioSettings,
                 onPreviewSfx = viewModel::previewSfx,
                 onPreviewGeiger = viewModel::previewGeiger,
+                onCheckUpdate = viewModel::checkForUpdates,
+                onOpenDownloadUrl = { rawUrl ->
+                    val safe = GitHubUpdateChecker.safeGitHubUrl(rawUrl)
+                    if (safe != null) {
+                        runCatching {
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(safe)).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(intent)
+                        }
+                    }
+                },
                 onDismiss = viewModel::closeOverlay,
             )
         }

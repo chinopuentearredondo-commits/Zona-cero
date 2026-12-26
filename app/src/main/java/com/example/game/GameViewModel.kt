@@ -30,6 +30,8 @@ import com.example.game.model.MaxStatus
 import com.example.game.model.PortraitType
 import com.example.game.model.RegionId
 import com.example.game.model.TileType
+import com.example.game.update.GitHubUpdateChecker
+import com.example.game.update.UpdateCheckState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -58,6 +60,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     )
     val uiState: StateFlow<GameUiState> = _uiState.asStateFlow()
 
+    private val _updateState = MutableStateFlow<UpdateCheckState>(UpdateCheckState.Idle)
+    val updateState: StateFlow<UpdateCheckState> = _updateState.asStateFlow()
+
     // Continuous input vectors from touch controls
     private var moveInputX = 0f
     private var moveInputY = 0f
@@ -69,6 +74,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private var footstepAccum = 0f
     private var rainCountdownSec = 85
     private var doorCooldownSec = 0f
+    private var lastAnnouncedKeyId: String? = null
 
     init {
         audioEngine.updateSettings(_uiState.value.audioSettings)
@@ -105,9 +111,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun addTurnDelta(deltaRadians: Float) {
-        _uiState.update { state ->
-            if (state.mode != GameMode.PLAYING_3D) return@update state
-            state.copy(interiorAngle = state.interiorAngle + deltaRadians)
+        // Legacy no-op kept safe after removing 3D interior mode
+    }
+
+    fun checkForUpdates() {
+        if (_updateState.value is UpdateCheckState.Checking) return
+        _updateState.value = UpdateCheckState.Checking
+        viewModelScope.launch {
+            _updateState.value = GitHubUpdateChecker.checkForUpdate()
         }
     }
 
@@ -134,6 +145,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     companion object {
         val ZOOM_STEPS = listOf(0.58f, 0.72f, 0.90f, 1.12f, 1.38f)
+        val FREE_EQUIP_SLOTS = setOf(EquipSlot.WEAPON, EquipSlot.MASK, EquipSlot.SUIT, EquipSlot.BACKPACK)
     }
 
     fun toggleSound() {
@@ -214,18 +226,19 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             EquipSlot.WEAPON to stick.uid,
             EquipSlot.FLASHLIGHT to flashlight.uid,
         )
-        val revealed = revealAround(emptySet(), 7, 8, radius = 4)
+        val revealed = revealAround(emptySet(), WorldMapData.SPAWN_X.toInt(), WorldMapData.SPAWN_Y.toInt(), radius = 5)
         val initialRooms = WorldMapData.buildInteriors()
         val currentAudio = _uiState.value.audioSettings
+        lastAnnouncedKeyId = null
         val state = GameUiState(
             mode = GameMode.PLAYING_2D,
             hasSavedGame = true,
             soundEnabled = currentAudio.masterEnabled,
             audioSettings = currentAudio,
-            playerX = 7.5f,
-            playerY = 8.5f,
-            maxX = 6.5f,
-            maxY = 8.5f,
+            playerX = WorldMapData.SPAWN_X,
+            playerY = WorldMapData.SPAWN_Y,
+            maxX = WorldMapData.SPAWN_X - 1.1f,
+            maxY = WorldMapData.SPAWN_Y,
             health = 100f,
             food = 85f,
             thirst = 80f,
@@ -234,14 +247,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             currentRegion = RegionId.PUEBLO,
             inventory = initialInventory,
             equipped = equipped,
-            usedSlots = initialInventory.size,
             maxSlots = 12,
             revealedCells = revealed,
             hiddenKeys = WorldMapData.initialHiddenKeys(),
             lockables = WorldMapData.initialLockables(),
             interiorRooms = initialRooms,
             tutorialStep = 0,
-            missionText = "Entra a la estación de radio (al norte) para aprender a usar el contador Geiger.",
+            missionText = "Entra a la estación de radio (al noroeste) para activar el contador Geiger.",
             dialogueQueue = listOf(
                 DialogueLine(
                     speaker = "Tú",
@@ -263,26 +275,31 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
             val currentAudio = _uiState.value.audioSettings
+            val needsMapMigration = snap.mapVersion < WorldMapData.CURRENT_MAP_VERSION
+            val px = if (needsMapMigration) WorldMapData.SPAWN_X else snap.playerX.coerceIn(1.5f, WorldMapData.MAP_W - 2f)
+            val py = if (needsMapMigration) WorldMapData.SPAWN_Y else snap.playerY.coerceIn(1.5f, WorldMapData.MAP_H - 2f)
+            val mx = if (needsMapMigration) WorldMapData.SPAWN_X - 1.1f else snap.maxX.coerceIn(1.5f, WorldMapData.MAP_W - 2f)
+            val my = if (needsMapMigration) WorldMapData.SPAWN_Y else snap.maxY.coerceIn(1.5f, WorldMapData.MAP_H - 2f)
             val restored = GameUiState(
                 mode = GameMode.PLAYING_2D,
                 hasSavedGame = true,
                 soundEnabled = currentAudio.masterEnabled,
                 audioSettings = currentAudio,
-                playerX = snap.playerX,
-                playerY = snap.playerY,
+                playerX = px,
+                playerY = py,
                 health = snap.health,
                 food = snap.food,
                 thirst = snap.thirst,
                 energy = snap.energy,
                 radTotalMSv = snap.radTotalMSv,
-                currentRegion = snap.currentRegion,
+                currentRegion = if (needsMapMigration) RegionId.PUEBLO else snap.currentRegion,
                 isRaining = snap.isRaining,
                 conditions = snap.conditions.toSet(),
                 buffs = snap.buffs,
                 isFlashlightOn = snap.isFlashlightOn,
                 maxStatus = snap.maxStatus,
-                maxX = snap.maxX,
-                maxY = snap.maxY,
+                maxX = mx,
+                maxY = my,
                 heardPuppyCry = snap.heardPuppyCry,
                 tutorialStep = snap.tutorialStep,
                 missionText = snap.missionText,
@@ -292,12 +309,21 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 ropeUsedLedges = snap.ropeUsedLedges.toSet(),
                 inventory = snap.inventory,
                 equipped = snap.equipped.toEquipSlotMap(),
-                revealedCells = snap.revealedCells.toSet(),
-                hiddenKeys = snap.hiddenKeys,
-                lockables = snap.lockables,
-                interiorRooms = snap.interiorRooms.ifEmpty { WorldMapData.buildInteriors() },
+                revealedCells = if (needsMapMigration) revealAround(emptySet(), px.toInt(), py.toInt(), 5) else snap.revealedCells.toSet(),
+                hiddenKeys = if (needsMapMigration || snap.hiddenKeys.isEmpty()) WorldMapData.initialHiddenKeys() else snap.hiddenKeys,
+                lockables = if (needsMapMigration || snap.lockables.isEmpty()) WorldMapData.initialLockables() else snap.lockables,
+                interiorRooms = if (needsMapMigration || snap.interiorRooms.isEmpty()) WorldMapData.buildInteriors() else snap.interiorRooms,
+                playTimeSec = snap.playTimeSec,
+                ratsDefeated = snap.ratsDefeated,
+                exploredHouseIds = snap.exploredHouseIds.toSet(),
+                itemsLooted = snap.itemsLooted,
+                distanceWalked = snap.distanceWalked,
             )
             _uiState.value = recalcDerived(restored)
+            if (needsMapMigration) {
+                showNoticeImmediate("Mapa ampliado a 56×56: tu equipo y progreso se conservaron.", 0xFF7CFF5A)
+                persistSave()
+            }
             syncAmbience(_uiState.value)
             audioEngine.play(SoundEffect.UI_CLICK, volumeScale = 0.85f)
         }
@@ -328,14 +354,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 lastNs = nowNs
 
                 val current = _uiState.value
-                if (current.mode != GameMode.PLAYING_2D && current.mode != GameMode.PLAYING_3D) continue
+                if (current.mode != GameMode.PLAYING_2D && current.mode != GameMode.PLAYING_INTERIOR) continue
                 val pausedByModal = current.activeOverlay != ActiveOverlay.NONE || current.dialogueQueue.isNotEmpty()
 
                 if (!pausedByModal) {
                     if (current.mode == GameMode.PLAYING_2D) {
                         stepWorld2D(dt)
                     } else {
-                        stepInterior3D(dt)
+                        stepInterior2D(dt)
                     }
                     survivalTickAccum += dt
                     if (survivalTickAccum >= 1f) {
@@ -431,6 +457,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             var mx = state.maxX
             var my = state.maxY
             var maxAlert: String? = null
+            var foundKeyPos: Pair<Int, Int>? = null
+            var foundKeyLabel: String? = null
+            var foundKeyDist = 0
+            var foundKeyDir = ""
             if (state.maxStatus == MaxStatus.FOLLOWING) {
                 val desiredX = nx - fx * 0.9f
                 val desiredY = ny - fy * 0.5f + 0.35f
@@ -440,26 +470,45 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     mx += ((desiredX - mx) / distMax) * followSpeed * dt
                     my += ((desiredY - my) / distMax) * followSpeed * dt
                 }
-                // Max sniffs hidden keys nearby!
-                val nearKey = state.hiddenKeys.firstOrNull { !it.found && hypot(it.worldX + 0.5f - nx, it.worldY + 0.5f - ny) < 4.5f }
+                // Max upgraded key-finder ability (10-tile sniff radius + cardinal direction + distance!)
+                val nearKey = state.hiddenKeys
+                    .filter { !it.found }
+                    .map { it to hypot(it.worldX + 0.5f - nx, it.worldY + 0.5f - ny) }
+                    .filter { (_, d) -> d <= 10.5f }
+                    .minByOrNull { (_, d) -> d }
                 if (nearKey != null) {
-                    maxAlert = "Max olfatea una llave cerca (${nearKey.kind})"
-                } else if (region == RegionId.ZONA_ROJA) {
-                    maxAlert = "Max gruñe: ¡radiación extrema!"
+                    val (spot, distTiles) = nearKey
+                    val distM = distTiles.toInt().coerceAtLeast(1)
+                    val dir = cardinalDirection(spot.worldX + 0.5f - nx, spot.worldY + 0.5f - ny)
+                    maxAlert = "¡Max halló llave! ${distM}m $dir (${spot.kind})"
+                    if (lastAnnouncedKeyId != spot.id) {
+                        lastAnnouncedKeyId = spot.id
+                        showNoticeImmediate("¡Max olfatea ${spot.keyLabel}! ${distM}m al $dir bajo ${spot.kind}.", 0xFFFFD447)
+                        audioEngine.play(SoundEffect.MAX_BARK, volumeScale = 0.72f)
+                    }
+                    foundKeyPos = spot.worldX to spot.worldY
+                    foundKeyLabel = spot.keyLabel
+                    foundKeyDist = distM
+                    foundKeyDir = dir
+                } else {
+                    lastAnnouncedKeyId = null
+                    if (region == RegionId.ZONA_ROJA) {
+                        maxAlert = "Max gruñe: ¡radiación extrema!"
+                    }
                 }
             }
 
-            // Story trigger: Hearing puppy crying near Max's house (12, 12)
+            // Story trigger: Hearing puppy crying near Max's house door
             var heardCry = state.heardPuppyCry
             var dialogue = state.dialogueQueue
             var mission = state.missionText
             var step = state.tutorialStep
             var maxStat = state.maxStatus
-            if (!heardCry && hypot(nx - 12.5f, ny - 12.5f) < 3.6f) {
+            if (!heardCry && hypot(nx - WorldMapData.MAX_HOUSE_DOOR_X, ny - WorldMapData.MAX_HOUSE_DOOR_Y) < 3.8f) {
                 heardCry = true
                 maxStat = MaxStatus.IN_DANGER
                 if (step < 4) step = 4
-                mission = "Entra a la casa (12,12) donde llora el perrito."
+                mission = "Entra a la casa donde llora el perrito."
                 dialogue = dialogue + DialogueLine(
                     speaker = "Sonido adentro",
                     text = "*¡Giii... giii!* ... Se escucha un perrito llorando dentro de esta casa. ¡Y también unos chillidos extraños!",
@@ -470,9 +519,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
             val contextual = computeContextual2D(state.copy(playerX = nx, playerY = ny))
             val hasRadLoot = state.hasEquippedItem("geiger_mejorado") && hasNearbyRadioactiveLoot(nx, ny, state)
+            val stepDist = hypot(nx - state.playerX, ny - state.playerY)
 
             // Surface-aware footsteps while walking/sprinting outdoors
-            if (moving && (nx != state.playerX || ny != state.playerY)) {
+            if (moving && stepDist > 0.001f) {
                 val limpSlow = ConditionType.LIMPING in state.conditions && !state.hasBuff(BuffType.PAINKILLER)
                 val cadence = when {
                     limpSlow -> 2.0f
@@ -513,11 +563,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         } else dialogue
                         return@update recalcDerived(
                             state.copy(
-                                mode = GameMode.PLAYING_3D,
+                                mode = GameMode.PLAYING_INTERIOR,
                                 currentInteriorId = autoInterior,
-                                interiorX = room.width / 2f,
+                                interiorX = room.exitX,
                                 interiorY = room.height - 1.15f,
-                                interiorAngle = -Math.PI.toFloat() / 2f,
+                                playerFacingX = 0f,
+                                playerFacingY = -1f,
                                 playerX = nx,
                                 playerY = ny,
                                 currentRegion = region,
@@ -527,6 +578,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                                 tutorialStep = step,
                                 missionText = mission,
                                 dialogueQueue = introDialogue,
+                                exploredHouseIds = state.exploredHouseIds + autoInterior,
+                                distanceWalked = state.distanceWalked + stepDist,
                             )
                         )
                     }
@@ -546,6 +599,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     maxX = mx,
                     maxY = my,
                     maxAlertText = maxAlert,
+                    maxFoundKeyPos = foundKeyPos,
+                    maxFoundKeyLabel = foundKeyLabel,
+                    maxFoundKeyDist = foundKeyDist,
+                    maxFoundKeyDir = foundKeyDir,
                     maxStatus = maxStat,
                     heardPuppyCry = heardCry,
                     tutorialStep = step,
@@ -553,31 +610,54 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     dialogueQueue = dialogue,
                     contextualAction = contextual,
                     hasRadLootNearby = hasRadLoot,
+                    distanceWalked = state.distanceWalked + stepDist,
                 )
             )
         }
     }
 
-    private fun stepInterior3D(dt: Float) {
+    private fun stepInterior2D(dt: Float) {
         _uiState.update { state ->
+            if (doorCooldownSec > 0f) doorCooldownSec = (doorCooldownSec - dt).coerceAtLeast(0f)
             val room = state.interiorRooms[state.currentInteriorId] ?: return@update state
-            val turnSpeed = 2.15f
-            val angle = state.interiorAngle + turnInput * turnSpeed * dt
-            val moveSpeed = 3.1f
-            val forward = -moveInputY // D-pad up (-1) moves forward (+1)
-            val strafe = moveInputX
-            val moving = abs(forward) > 0.1f || abs(strafe) > 0.1f
+            val moveSpeed = 3.55f
+            val moving = abs(moveInputX) > 0.1f || abs(moveInputY) > 0.1f
 
             var nx = state.interiorX
             var ny = state.interiorY
+            var fx = state.playerFacingX
+            var fy = state.playerFacingY
+
             if (moving) {
-                val dx = (cos(angle) * forward + cos(angle + Math.PI.toFloat() / 2f) * strafe) * moveSpeed * dt
-                val dy = (sin(angle) * forward + sin(angle + Math.PI.toFloat() / 2f) * strafe) * moveSpeed * dt
-                val margin = 0.55f
-                if (nx + dx in margin..(room.width - margin)) nx += dx
-                if (ny + dy in margin..(room.height - margin)) ny += dy
+                val len = hypot(moveInputX, moveInputY).coerceAtLeast(1f)
+                fx = moveInputX / len
+                fy = moveInputY / len
+                val dx = fx * moveSpeed * dt
+                val dy = fy * moveSpeed * dt
+                val marginX = 0.58f
+                val marginTop = 1.05f
+                val marginBot = room.height - 0.55f
+
+                // X movement with solid dividing wall between Room 1 & Room 2 (doorway opening lets you walk straight through!)
+                val tryX = (nx + dx).coerceIn(marginX, room.width - marginX)
+                val inDoorGap = ny in room.doorGapTop..room.doorGapBottom
+                val crossesWall = (nx < room.dividerX - 0.30f && tryX >= room.dividerX - 0.30f) ||
+                    (nx > room.dividerX + 0.30f && tryX <= room.dividerX + 0.30f) ||
+                    (abs(tryX - room.dividerX) < 0.30f)
+                if (!crossesWall || inDoorGap) {
+                    nx = tryX
+                }
+
+                // Y movement bounded by back wall & south exit
+                val tryY = (ny + dy).coerceIn(marginTop, marginBot)
+                val stillInWallX = abs(nx - room.dividerX) < 0.28f
+                val enteringWallSegment = stillInWallX && tryY !in room.doorGapTop..room.doorGapBottom
+                if (!enteringWallSegment) {
+                    ny = tryY
+                }
+
                 if (nx != state.interiorX || ny != state.interiorY) {
-                    footstepAccum += dt * 2.25f
+                    footstepAccum += dt * 2.5f
                     if (footstepAccum >= 1f) {
                         footstepAccum -= 1f
                         audioEngine.playFootstep(FootstepSurface.WOOD, sprinting = false)
@@ -587,9 +667,24 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 footstepAccum = footstepAccum.coerceAtMost(0.70f)
             }
 
+            // Auto-exit smoothly when walking down onto the green exit mat at the south doorway
+            if (doorCooldownSec <= 0f && abs(nx - room.exitX) < 0.72f && ny >= room.height - 0.65f && moveInputY > 0.25f) {
+                doorCooldownSec = 1.4f
+                moveInputX = 0f
+                moveInputY = 0f
+                audioEngine.play(SoundEffect.DOOR_EXIT)
+                return@update state.copy(
+                    mode = GameMode.PLAYING_2D,
+                    currentInteriorId = null,
+                    playerX = room.exitWorldX + 0.5f,
+                    playerY = room.exitWorldY + 0.65f,
+                    activeOverlay = ActiveOverlay.NONE,
+                )
+            }
+
             // Slight flashlight battery drain while inside & on
             var inv = state.inventory
-            if (state.isFlashlightOn && moving && Random.nextFloat() < 0.04f) {
+            if (state.isFlashlightOn && moving && Random.nextFloat() < 0.03f) {
                 val flUid = state.equipped[EquipSlot.FLASHLIGHT]
                 if (flUid != null) {
                     inv = inv.map {
@@ -598,23 +693,25 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
 
-            // Slight rat hit flash decay
             val updatedRats = room.rats.map {
                 if (it.hitFlash > 0f) it.copy(hitFlash = (it.hitFlash - dt * 4f).coerceAtLeast(0f)) else it
             }
             val updatedRoom = room.copy(rats = updatedRats)
             val rooms = state.interiorRooms + (room.id to updatedRoom)
-            val contextual = computeContextual3D(state.copy(interiorX = nx, interiorY = ny, interiorAngle = angle, interiorRooms = rooms))
+            val contextual = computeContextualInterior(state.copy(interiorX = nx, interiorY = ny, interiorRooms = rooms))
+            val stepDist = hypot(nx - state.interiorX, ny - state.interiorY)
 
             state.copy(
                 interiorX = nx,
                 interiorY = ny,
-                interiorAngle = angle,
+                playerFacingX = fx,
+                playerFacingY = fy,
                 playerMoving = moving,
-                walkAnimTime = if (moving) state.walkAnimTime + dt * 8f else state.walkAnimTime,
+                walkAnimTime = if (moving) state.walkAnimTime + dt * 9f else state.walkAnimTime,
                 inventory = inv,
                 interiorRooms = rooms,
                 contextualAction = contextual,
+                distanceWalked = state.distanceWalked + stepDist,
             )
         }
     }
@@ -706,6 +803,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 conditions = conds,
                 buffs = nextBuffs,
                 mode = nextMode,
+                playTimeSec = state.playTimeSec + 1,
             )
         }
     }
@@ -846,10 +944,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         var addedCount = 0
         _uiState.update { state ->
             var added = 0
+            var used = state.usedSlots
             val nextInv = state.inventory.toMutableList()
             for (loot in spot.second) {
-                if (nextInv.none { it.itemId == loot.itemId && it.usesRemaining == loot.usesRemaining } && nextInv.size < state.maxSlots) {
+                if (nextInv.none { it.itemId == loot.itemId && it.usesRemaining == loot.usesRemaining } && used < state.maxSlots) {
                     nextInv.add(loot)
+                    used++
                     added++
                 }
             }
@@ -859,7 +959,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 state
             } else {
                 showNoticeImmediate("Saqueaste ${spot.first}: +$added objetos.", 0xFF7CFF5A)
-                recalcDerived(state.copy(inventory = nextInv))
+                recalcDerived(state.copy(inventory = nextInv, itemsLooted = state.itemsLooted + added))
             }
         }
         if (addedCount > 0) audioEngine.play(SoundEffect.LOOT_PICKUP)
@@ -906,11 +1006,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 )
             } else emptyList()
             state.copy(
-                mode = GameMode.PLAYING_3D,
+                mode = GameMode.PLAYING_INTERIOR,
                 currentInteriorId = interiorId,
-                interiorX = room.width / 2f,
+                interiorX = room.exitX,
                 interiorY = room.height - 1.15f,
-                interiorAngle = -Math.PI.toFloat() / 2f,
+                playerFacingX = 0f,
+                playerFacingY = -1f,
+                exploredHouseIds = state.exploredHouseIds + interiorId,
                 dialogueQueue = state.dialogueQueue + introDialogue,
             )
         }
@@ -996,6 +1098,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     lockables = locks,
                     activeLootItems = remaining,
                     activeOverlay = if (remaining.isEmpty()) ActiveOverlay.NONE else state.activeOverlay,
+                    itemsLooted = state.itemsLooted + 1,
                 )
             )
         }
@@ -1014,9 +1117,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             val nextInv = state.inventory.toMutableList()
             val leftover = mutableListOf<InventoryItem>()
             var tookCount = 0
+            var used = state.usedSlots
             for (item in state.activeLootItems) {
-                if (nextInv.size < state.maxSlots) {
+                if (used < state.maxSlots) {
                     nextInv.add(item)
+                    used++
                     tookCount++
                 } else {
                     leftover.add(item)
@@ -1048,6 +1153,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     lockables = locks,
                     activeLootItems = leftover,
                     activeOverlay = if (leftover.isEmpty()) ActiveOverlay.NONE else state.activeOverlay,
+                    itemsLooted = state.itemsLooted + tookCount,
                 )
             )
         }
@@ -1098,6 +1204,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             val allCleared = nextRats.isEmpty()
+            val defeatedNow = if (nextRats.size < room.rats.size) 1 else 0
             val updatedRoom = room.copy(rats = nextRats)
             showNoticeImmediate(
                 if (allCleared) "¡Todas las ratas huyeron! Acércate a revisar el collar del perrito."
@@ -1110,6 +1217,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     inventory = nextInv,
                     equipped = nextEquip,
                     interiorRooms = state.interiorRooms + (room.id to updatedRoom),
+                    ratsDefeated = state.ratsDefeated + defeatedNow,
                 )
             )
         }
@@ -1463,7 +1571,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun syncAmbience(state: GameUiState) {
         val room = state.interiorRooms[state.currentInteriorId]
-        val inCombat = state.mode == GameMode.PLAYING_3D && room != null && room.rats.isNotEmpty()
+        val inCombat = state.mode == GameMode.PLAYING_INTERIOR && room != null && room.rats.isNotEmpty()
         audioEngine.updateAmbience(
             mode = state.mode,
             region = state.currentRegion,
@@ -1486,7 +1594,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val ty = floor(y).toInt()
         if (tx !in 0 until WorldMapData.MAP_W || ty !in 0 until WorldMapData.MAP_H) return false
         val tile = worldGrid[ty][tx]
-        if (tile == TileType.LEDGE_ROPE && "ledge_23_33" in state.ropeUsedLedges) return true
+        if (tile == TileType.LEDGE_ROPE && WorldMapData.ROPE_LEDGE_ID in state.ropeUsedLedges) return true
         return tile.walkable
     }
 
@@ -1543,8 +1651,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 if (tile == TileType.CAMP_TENT) {
                     return ContextualAction("Revisar campamento", "loot", "LOOT_CAMP", "", tx, ty)
                 }
-                if (tile == TileType.LEDGE_ROPE && "ledge_23_33" !in state.ropeUsedLedges) {
-                    return ContextualAction("Usar cuerda", "rope", "USE_ROPE_LEDGE", "ledge_23_33", tx, ty)
+                if (tile == TileType.LEDGE_ROPE && WorldMapData.ROPE_LEDGE_ID !in state.ropeUsedLedges) {
+                    return ContextualAction("Usar cuerda", "rope", "USE_ROPE_LEDGE", WorldMapData.ROPE_LEDGE_ID, tx, ty)
                 }
                 if (tile.isWater) {
                     val label = when (tile) {
@@ -1562,13 +1670,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         return null
     }
 
-    private fun computeContextual3D(state: GameUiState): ContextualAction? {
+    private fun computeContextualInterior(state: GameUiState): ContextualAction? {
         val room = state.interiorRooms[state.currentInteriorId] ?: return null
 
         // Rats blocking Max rescue!
         if (room.rats.isNotEmpty()) {
             val nearRat = room.rats.minByOrNull { hypot(it.x - state.interiorX, it.y - state.interiorY) }
-            if (nearRat != null && hypot(nearRat.x - state.interiorX, nearRat.y - state.interiorY) < 4.5f) {
+            if (nearRat != null && hypot(nearRat.x - state.interiorX, nearRat.y - state.interiorY) < 3.6f) {
                 return if (state.hasEquippedItem("linterna_potente")) {
                     ContextualAction("Espantar ratas (Luz)", "light", "SCARE_RATS_LIGHT", nearRat.id)
                 } else {
@@ -1579,26 +1687,26 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
         // Max collar inspection once rats are gone!
         if (room.isMaxHouse && room.rats.isEmpty() && state.maxStatus != MaxStatus.FOLLOWING) {
-            if (hypot(3.5f - state.interiorX, 2.5f - state.interiorY) < 3.6f) {
+            if (hypot(7.5f - state.interiorX, 2.6f - state.interiorY) < 2.8f) {
                 return ContextualAction("Ver collar de Max", "dog", "INSPECT_COLLAR")
             }
-        }
-
-        // Exit door at south edge
-        if (hypot(room.exitX - state.interiorX, room.exitY - state.interiorY) < 1.35f) {
-            return ContextualAction("Salir afuera (2D)", "exit", "EXIT_INTERIOR")
         }
 
         // Nearby loot containers
         val nearContainer = room.containers
             .filter { !it.looted || (it.kind == "radio" && !state.radioVisited) }
             .minByOrNull { hypot(it.x - state.interiorX, it.y - state.interiorY) }
-        if (nearContainer != null && hypot(nearContainer.x - state.interiorX, nearContainer.y - state.interiorY) < 2.95f) {
+        if (nearContainer != null && hypot(nearContainer.x - state.interiorX, nearContainer.y - state.interiorY) < 2.25f) {
             return if (nearContainer.kind == "radio" && !state.radioVisited) {
                 ContextualAction("Encender radio / Geiger", "radio", "ACTIVATE_RADIO", nearContainer.id)
             } else {
                 ContextualAction("Lootear: ${nearContainer.label}", "loot", "LOOT_CONTAINER", nearContainer.id)
             }
+        }
+
+        // Exit door at south edge
+        if (hypot(room.exitX - state.interiorX, room.exitY - state.interiorY) < 1.35f) {
+            return ContextualAction("Salir afuera", "exit", "EXIT_INTERIOR")
         }
         return null
     }
@@ -1648,12 +1756,32 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             ?.let { ItemCatalog.get(it.itemId).radProtectionPct } ?: 0
         val iodineProt = if (state.buffs.any { it.type == BuffType.IODINE_RESIST }) 35 else 0
         val totalProt = (maskProt + suitProt + iodineProt).coerceIn(0, 95)
+        // Only WEAPON, MASK, SUIT, and BACKPACK free backpack space when equipped!
+        val freeEquippedUids = state.equipped
+            .filterKeys { it in FREE_EQUIP_SLOTS }
+            .values
+            .toSet()
+        val usedSlots = state.inventory.count { it.uid !in freeEquippedUids }
         return state.copy(
             maxSlots = state.baseSlots + backpackBonus,
-            usedSlots = state.inventory.size,
+            usedSlots = usedSlots,
             radProtectionPct = totalProt,
             keysCount = state.inventory.count { it.itemId == "llave_oxidada" },
         )
+    }
+
+    private fun cardinalDirection(dx: Float, dy: Float): String {
+        val deg = ((Math.toDegrees(kotlin.math.atan2(dy.toDouble(), dx.toDouble())) + 360.0) % 360.0)
+        return when {
+            deg < 22.5 || deg >= 337.5 -> "E"
+            deg < 67.5 -> "SE"
+            deg < 112.5 -> "S"
+            deg < 157.5 -> "SO"
+            deg < 202.5 -> "O"
+            deg < 247.5 -> "NO"
+            deg < 292.5 -> "N"
+            else -> "NE"
+        }
     }
 
     private fun revealAround(existing: Set<Int>, cx: Int, cy: Int, radius: Int): Set<Int> {
@@ -1733,6 +1861,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     hiddenKeys = s.hiddenKeys,
                     lockables = s.lockables,
                     interiorRooms = s.interiorRooms,
+                    mapVersion = WorldMapData.CURRENT_MAP_VERSION,
+                    playTimeSec = s.playTimeSec,
+                    ratsDefeated = s.ratsDefeated,
+                    exploredHouseIds = s.exploredHouseIds.toList(),
+                    itemsLooted = s.itemsLooted,
+                    distanceWalked = s.distanceWalked,
                 )
             )
         }
