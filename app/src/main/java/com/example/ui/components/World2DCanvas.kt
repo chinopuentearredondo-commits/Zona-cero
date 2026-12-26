@@ -22,10 +22,13 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import com.example.game.data.WorldMapData
@@ -35,6 +38,7 @@ import com.example.game.model.GameUiState
 import com.example.game.model.MaxStatus
 import com.example.game.model.RegionId
 import com.example.game.model.TileType
+import com.example.game.model.VehicleWreckType
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -56,6 +60,14 @@ fun World2DCanvas(
 ) {
     // Pre-bake the static terrain once so 56x56 scrolling & zooming never flickers or stutters
     val terrainBitmap = remember(worldGrid) { WorldTerrainCache.bakeStaticTerrain(worldGrid) }
+    val context = LocalContext.current
+    val vehicleBitmaps = remember(context) {
+        val res = context.resources
+        VehicleWreckType.entries.associateWith { type ->
+            ImageBitmap.imageResource(res, type.drawableRes)
+        }
+    }
+    val sortedWrecks = remember { WorldMapData.vehicleWrecks.sortedBy { it.anchorY + it.footprintH } }
 
     val infinite = rememberInfiniteTransition(label = "world_anim")
     val pulse by infinite.animateFloat(
@@ -154,7 +166,7 @@ fun World2DCanvas(
         val keyByPos = state.hiddenKeys.filter { !it.found }.associateBy { it.worldX to it.worldY }
         val lockByPos = state.lockables.values.associateBy { it.worldX to it.worldY }
 
-        // Pass 2: Buildings, crimson pickups, streetlamps, trees, berry tufts, keys
+        // Pass 2: Buildings, streetlamps, trees, berry tufts, keys
         for (y in minY..maxY) {
             for (x in minX..maxX) {
                 if (WorldMapData.cellKey(x, y) !in state.revealedCells) continue
@@ -162,13 +174,40 @@ fun World2DCanvas(
                 if (tile == TileType.GRASS || tile == TileType.ASPHALT || tile == TileType.DIRT_PATH ||
                     tile == TileType.TALL_GRASS || tile == TileType.MUD || tile == TileType.CROP ||
                     tile == TileType.WATER_RIVER || tile == TileType.WATER_LAKE || tile == TileType.WATER_PUDDLE ||
-                    tile == TileType.MOUNTAIN
+                    tile == TileType.MOUNTAIN || tile == TileType.CAR_BODY || tile == TileType.CAR_TRUNK
                 ) continue
                 val px = originX + x * tileSize
                 val py = originY + y * tileSize
                 val region = WorldMapData.regionAt(x, y)
                 drawWorldStructureOrProp(worldGrid, tile, region, x, y, px, py, tileSize, pulse, state, keyByPos, lockByPos)
             }
+        }
+
+        // Pass 2.5: Unified crisp pixel-art abandoned/destroyed vehicles (all 8 lootable wrecks!)
+        for (wreck in sortedWrecks) {
+            if (wreck.anchorX + wreck.footprintW < minX - 1 || wreck.anchorX > maxX + 1) continue
+            if (wreck.anchorY + wreck.footprintH < minY - 1 || wreck.anchorY > maxY + 1) continue
+            var revealed = false
+            for (wy in wreck.anchorY until (wreck.anchorY + wreck.footprintH)) {
+                for (wx in wreck.anchorX until (wreck.anchorX + wreck.footprintW)) {
+                    if (WorldMapData.cellKey(wx, wy) in state.revealedCells) {
+                        revealed = true
+                        break
+                    }
+                }
+                if (revealed) break
+            }
+            if (!revealed) continue
+            val bmp = vehicleBitmaps[wreck.type] ?: continue
+            drawVehicleWreckSprite(
+                wreck = wreck,
+                bitmap = bmp,
+                originX = originX,
+                originY = originY,
+                tileSize = tileSize,
+                pulse = pulse,
+                lock = state.lockables[wreck.lockableId],
+            )
         }
 
         // Overhead sagging power lines along y=13

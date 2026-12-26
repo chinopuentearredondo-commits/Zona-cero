@@ -2,6 +2,7 @@ package com.example.game.model
 
 import androidx.annotation.DrawableRes
 import androidx.compose.ui.graphics.Color
+import com.example.R
 import com.example.game.audio.AudioSettings
 import com.example.ui.theme.RarityBlue
 import com.example.ui.theme.RarityGray
@@ -98,7 +99,37 @@ enum class HouseStyle(val displayName: String) {
     TIENDA_GASOLINERA("Tienda / Gasolinera"),
     CLINICA_GRANJA("Clínica / Granja"),
     ALMACEN_BUNKER("Almacén / Búnker"),
+    COMISARIA("Comisaría"),
+    TALLER_MECANICO("Taller mecánico"),
+    FARMACIA("Farmacia"),
+    CABANA_BOSQUE("Cabaña"),
 }
+
+enum class VehicleWreckType(
+    val displayName: String,
+    @DrawableRes val drawableRes: Int,
+    val drawWidthTiles: Float,
+    val drawHeightTiles: Float,
+) {
+    CARRO_OXIDADO("Carro oxidado", R.drawable.veh_carro_oxidado, 2.55f, 1.42f),
+    TAXI("Taxi abandonado", R.drawable.veh_taxi, 2.55f, 1.50f),
+    FURGONETA("Furgoneta borgoña", R.drawable.veh_furgoneta, 2.65f, 1.94f),
+    CAMION_CARGA("Camión de carga", R.drawable.veh_camion_carga, 3.25f, 2.45f),
+    TANQUE_MILITAR("Tanque militar", R.drawable.veh_tanque_militar, 3.45f, 2.52f),
+    BLINDADO_CALCINADO("Blindado calcinado", R.drawable.veh_blindado_calcinado, 3.10f, 2.18f),
+    HELI_MILITAR("Helicóptero militar", R.drawable.veh_heli_militar, 3.85f, 2.85f),
+    HELI_CIVIL("Helicóptero de rescate", R.drawable.veh_heli_civil, 3.65f, 2.60f),
+}
+
+data class VehicleWreck(
+    val id: String,
+    val type: VehicleWreckType,
+    val anchorX: Int,
+    val anchorY: Int,
+    val footprintW: Int,
+    val footprintH: Int,
+    val lockableId: String,
+)
 
 enum class GameMode {
     TITLE,

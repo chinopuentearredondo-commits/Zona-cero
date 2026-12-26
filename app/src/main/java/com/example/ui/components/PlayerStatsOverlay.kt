@@ -288,7 +288,7 @@ fun PlayerStatsOverlay(
                                 MiniStatTile("Mochila", "${state.usedSlots}/${state.maxSlots} esp.", FoodOrange, Modifier.weight(1f))
                             }
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                MiniStatTile("Casas exploradas", "${state.exploredHouseIds.size}/10", GeigerGreen, Modifier.weight(1f))
+                                MiniStatTile("Casas exploradas", "${state.exploredHouseIds.size}/14", GeigerGreen, Modifier.weight(1f))
                                 MiniStatTile("Ratas abatidas", "${state.ratsDefeated}", GeigerRed, Modifier.weight(1f))
                             }
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

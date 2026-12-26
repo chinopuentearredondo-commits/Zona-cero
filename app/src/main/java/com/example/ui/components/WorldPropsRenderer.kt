@@ -4,16 +4,23 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import com.example.game.data.WorldMapData
 import com.example.game.model.GameUiState
 import com.example.game.model.HiddenKeySpot
+import com.example.game.model.HouseStyle
 import com.example.game.model.LockedDoorOrTrunk
 import com.example.game.model.RegionId
 import com.example.game.model.TileType
+import com.example.game.model.VehicleWreck
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private fun isBuildingTile(t: TileType): Boolean =
@@ -51,8 +58,8 @@ fun DrawScope.drawWorldStructureOrProp(
         TileType.DOOR_LOCKED -> drawLockedDoor(px, py, s, u, lockByPos[gx to gy]?.unlocked != true, outline)
         TileType.BUS_LEFT -> drawDetailedBusHalf(px, py, s, u, isLeft = true)
         TileType.BUS_RIGHT -> drawDetailedBusHalf(px, py, s, u, isLeft = false)
-        TileType.CAR_BODY -> drawDetailedVehicleBody(gx, gy, px, py, s, u, outline)
-        TileType.CAR_TRUNK -> drawDetailedVehicleTrunk(gx, gy, px, py, s, u, pulse, lockByPos[gx to gy], outline)
+        // CAR_BODY & CAR_TRUNK are rendered as unified pixel-art sprites in World2DCanvas Pass 2.5
+        TileType.CAR_BODY, TileType.CAR_TRUNK -> Unit
         TileType.STREET_LIGHT -> drawTwinStreetLight(px, py, s, u, pulse, outline)
         TileType.POWER_POLE -> drawPowerPole(px, py, u, outline)
         TileType.BERRY_BUSH -> drawBerryBush(px, py, u, h)
@@ -142,68 +149,215 @@ private fun DrawScope.drawBuildingWall(
     region: RegionId,
     gx: Int, gy: Int, px: Float, py: Float, s: Float, u: Float, h: Int, outline: Color,
 ) {
+    val style = WorldMapData.buildingRoomAt(gx, gy)?.style
     val southIsOpen = neighborTile(grid, gx, gy + 1)?.let { !isBuildingTile(it) } == true
     if (southIsOpen) {
-        drawRect(Color(0x52000000), Offset(px, py + s - 1f), Size(s + 1f, 3.8f * u))
-        val facade = when (region) {
-            RegionId.ZONA_ROJA -> Color(0xFF5A534C)
-            RegionId.CARRETERA -> Color(0xFF6B655D)
-            else -> Color(0xFF7F766A)
+        drawRect(Color(0x56000000), Offset(px, py + s - 1f), Size(s + 1f, 3.8f * u))
+        val facade = when (style) {
+            HouseStyle.RESIDENCIAL -> Color(0xFF837868)
+            HouseStyle.RADIO_OFICINA -> Color(0xFF6B706D)
+            HouseStyle.TIENDA_GASOLINERA -> Color(0xFF857D70)
+            HouseStyle.CLINICA_GRANJA -> Color(0xFF8E887B)
+            HouseStyle.ALMACEN_BUNKER -> Color(0xFF555952)
+            HouseStyle.COMISARIA -> Color(0xFF6C7680)
+            HouseStyle.TALLER_MECANICO -> Color(0xFF6A6158)
+            HouseStyle.FARMACIA -> Color(0xFF848E82)
+            HouseStyle.CABANA_BOSQUE -> Color(0xFF6B4F39)
+            null -> when (region) {
+                RegionId.ZONA_ROJA -> Color(0xFF5A534C)
+                RegionId.CARRETERA -> Color(0xFF6B655D)
+                else -> Color(0xFF7F766A)
+            }
         }
         drawRect(outline, Offset(px, py), Size(s + 1f, s + 1f))
         drawRect(facade, Offset(px + 0.5f * u, py + 0.5f * u), Size(s - u, s - u))
-        // Textured lower brick plinth & grime streaks
-        drawRect(Color(0xFF51483E), Offset(px + 0.5f * u, py + 11.2f * u), Size(s - u, 4.3f * u))
-        drawRect(Color(0xFF3E362E), Offset(px + 0.5f * u, py + 10.6f * u), Size(s - u, 0.8f * u))
-        drawRect(Color(0x55181512), Offset(px, py), Size(s + 1f, 2.8f * u))
-        // Detailed window with mullions & optional nailed boards
-        drawRect(Color(0xFF211E1A), Offset(px + 3.6f * u, py + 3.8f * u), Size(8.8f * u, 6.2f * u))
-        drawRect(Color(0xFF3B4347), Offset(px + 4.4f * u, py + 4.6f * u), Size(7.2f * u, 4.6f * u))
-        drawRect(Color(0xFF626E73).copy(alpha = 0.35f), Offset(px + 4.8f * u, py + 4.9f * u), Size(2.4f * u, 4f * u))
-        drawRect(Color(0xFF6B5E50), Offset(px + 7.6f * u, py + 4.6f * u), Size(0.9f * u, 4.6f * u))
-        drawRect(Color(0xFF6B5E50), Offset(px + 4.4f * u, py + 6.7f * u), Size(7.2f * u, 0.8f * u))
-        if (h % 3 == 0) {
-            drawLine(Color(0xFF7D5D40), Offset(px + 3f * u, py + 5f * u), Offset(px + 13f * u, py + 8.6f * u), strokeWidth = 1.6f * u)
+        // Style-specific upper trim / awning / log siding
+        when (style) {
+            HouseStyle.TIENDA_GASOLINERA -> {
+                // Red & cream striped shop awning
+                drawRect(Color(0xFF8A352E), Offset(px, py + 0.5f * u), Size(s, 3.4f * u))
+                drawRect(Color(0xFFD1C6AE), Offset(px + 3f * u, py + 0.5f * u), Size(2.8f * u, 3.4f * u))
+                drawRect(Color(0xFFD1C6AE), Offset(px + 9f * u, py + 0.5f * u), Size(2.8f * u, 3.4f * u))
+                drawRect(Color(0xFF211E1A), Offset(px, py + 3.8f * u), Size(s, 0.9f * u))
+            }
+            HouseStyle.FARMACIA -> {
+                // Sage & white pharmacy awning
+                drawRect(Color(0xFF3E6F56), Offset(px, py + 0.5f * u), Size(s, 3.4f * u))
+                drawRect(Color(0xFFC8D4C9), Offset(px + 3f * u, py + 0.5f * u), Size(2.8f * u, 3.4f * u))
+                drawRect(Color(0xFFC8D4C9), Offset(px + 9f * u, py + 0.5f * u), Size(2.8f * u, 3.4f * u))
+                drawRect(Color(0xFF211E1A), Offset(px, py + 3.8f * u), Size(s, 0.9f * u))
+            }
+            HouseStyle.COMISARIA -> {
+                // Blue-slate police precinct band
+                drawRect(Color(0xFF2F4562), Offset(px + 0.5f * u, py + 0.6f * u), Size(s - u, 2.8f * u))
+                drawRect(Color(0xFFD6B966), Offset(px + 0.5f * u, py + 3.2f * u), Size(s - u, 0.8f * u))
+            }
+            HouseStyle.CABANA_BOSQUE -> {
+                // Horizontal timber log siding
+                for (ly in 0..4) {
+                    drawLine(Color(0xFF473324), Offset(px, py + (2.5f + ly * 3.0f) * u), Offset(px + s, py + (2.5f + ly * 3.0f) * u), strokeWidth = 1.0f * u)
+                }
+            }
+            HouseStyle.ALMACEN_BUNKER -> {
+                // Yellow-black hazard stripe plinth
+                drawRect(Color(0xFFC29B2B), Offset(px + 0.5f * u, py + 11.4f * u), Size(s - u, 2.4f * u))
+                for (si in 0..3) {
+                    drawLine(Color(0xFF1F1D1A), Offset(px + (si * 4.2f) * u, py + 11.4f * u), Offset(px + (si * 4.2f + 2.2f) * u, py + 13.8f * u), strokeWidth = 1.4f * u)
+                }
+            }
+            HouseStyle.TALLER_MECANICO -> {
+                // Corrugated steel garage shutter hint on alternating tiles
+                if (h % 2 == 0) {
+                    drawRect(Color(0xFF42464A), Offset(px + 1.5f * u, py + 3.6f * u), Size(13f * u, 11.8f * u))
+                    for (r in 0..5) {
+                        drawLine(Color(0xFF2B2E31), Offset(px + 1.5f * u, py + (5f + r * 1.9f) * u), Offset(px + 14.5f * u, py + (5f + r * 1.9f) * u), strokeWidth = 0.85f * u)
+                    }
+                }
+            }
+            else -> {
+                drawRect(Color(0x55181512), Offset(px, py), Size(s + 1f, 2.8f * u))
+            }
         }
-        drawRect(Color(0xFF474038), Offset(px + 3f * u, py + 10f * u), Size(10f * u, 1.3f * u))
-        if (h % 5 == 0) {
-            drawRect(Color(0xFFCFA530), Offset(px + 12.8f * u, py + 6.2f * u), Size(2.2f * u, 2.2f * u))
+        // Lower brick/stone plinth
+        if (style != HouseStyle.ALMACEN_BUNKER && style != HouseStyle.CABANA_BOSQUE) {
+            drawRect(Color(0xFF4B443B), Offset(px + 0.5f * u, py + 11.4f * u), Size(s - u, 4.1f * u))
+            drawRect(Color(0xFF36312A), Offset(px + 0.5f * u, py + 10.7f * u), Size(s - u, 0.8f * u))
+        }
+        // Window with mullions (skipped for shuttered garage bay tiles)
+        if (!(style == HouseStyle.TALLER_MECANICO && h % 2 == 0)) {
+            drawRect(Color(0xFF211E1A), Offset(px + 3.6f * u, py + 4.4f * u), Size(8.8f * u, 5.8f * u))
+            drawRect(Color(0xFF3B454B), Offset(px + 4.4f * u, py + 5.1f * u), Size(7.2f * u, 4.4f * u))
+            drawRect(Color(0xFF6E7D85).copy(alpha = 0.35f), Offset(px + 4.8f * u, py + 5.3f * u), Size(2.4f * u, 3.8f * u))
+            drawRect(Color(0xFF6B5E50), Offset(px + 7.6f * u, py + 5.1f * u), Size(0.9f * u, 4.4f * u))
+            drawRect(Color(0xFF6B5E50), Offset(px + 4.4f * u, py + 7.0f * u), Size(7.2f * u, 0.8f * u))
+            if (h % 3 == 0 && style != HouseStyle.FARMACIA) {
+                drawLine(Color(0xFF7D5D40), Offset(px + 3f * u, py + 5.4f * u), Offset(px + 13f * u, py + 8.8f * u), strokeWidth = 1.6f * u)
+            }
+            drawRect(Color(0xFF474038), Offset(px + 3f * u, py + 10.1f * u), Size(10f * u, 1.2f * u))
+        }
+        // Cross sign badges on clinic & pharmacy
+        if (style == HouseStyle.CLINICA_GRANJA && h % 2 == 1) {
+            drawRect(Color(0xFFD9D6CC), Offset(px + 12.1f * u, py + 5.4f * u), Size(3.2f * u, 3.2f * u))
+            drawRect(Color(0xFFAA302B), Offset(px + 13.3f * u, py + 5.8f * u), Size(0.9f * u, 2.4f * u))
+            drawRect(Color(0xFFAA302B), Offset(px + 12.5f * u, py + 6.5f * u), Size(2.4f * u, 0.9f * u))
+        } else if (style == HouseStyle.FARMACIA && h % 2 == 1) {
+            drawRect(Color(0xFFD9E3DA), Offset(px + 12.1f * u, py + 5.4f * u), Size(3.2f * u, 3.2f * u))
+            drawRect(Color(0xFF2D8C56), Offset(px + 13.3f * u, py + 5.8f * u), Size(0.9f * u, 2.4f * u))
+            drawRect(Color(0xFF2D8C56), Offset(px + 12.5f * u, py + 6.5f * u), Size(2.4f * u, 0.9f * u))
+        } else if (style == HouseStyle.COMISARIA && h % 2 == 1) {
+            drawCircle(Color(0xFFD8BA4E), 1.4f * u, Offset(px + 13.5f * u, py + 6.8f * u))
         }
     } else {
-        val roofTop = when (region) {
-            RegionId.PUEBLO -> Color(0xFF6D5A4B)
-            RegionId.GRANJAS -> Color(0xFF6C4A3F)
-            RegionId.ZONA_ROJA -> Color(0xFF4C5147)
-            else -> Color(0xFF5D5B57)
-        }
-        val shade = roofTop.copy(red = roofTop.red * 0.76f, green = roofTop.green * 0.76f, blue = roofTop.blue * 0.76f)
-        drawRect(outline, Offset(px, py), Size(s + 1f, s + 1f))
-        drawRect(roofTop, Offset(px + 0.5f * u, py + 0.8f * u), Size(s - u, s - u))
-        for (i in 0..7) {
-            drawRect(shade, Offset(px + i * 2f * u, py + u), Size(0.8f * u, s - u))
-        }
-        drawRect(Color(0xFF948573), Offset(px, py + 1.4f * u), Size(s + 1f, 1.5f * u))
+        drawBuildingRoof(region, gx, gy, px, py, s, u, h, 0f, outline)
+        drawRect(outline, Offset(px, py), Size(s + 1f, s + 1f), style = Stroke(u * 0.6f))
+        drawRect(Color(0x45FFFFFF), Offset(px, py + 1.0f * u), Size(s + 1f, 1.2f * u))
     }
 }
 
 private fun DrawScope.drawBuildingRoof(
     region: RegionId, gx: Int, gy: Int, px: Float, py: Float, s: Float, u: Float, h: Int, pulse: Float, outline: Color,
 ) {
-    val roofMain = when (region) {
-        RegionId.PUEBLO -> Color(0xFF635346)
-        RegionId.GRANJAS -> Color(0xFF634338)
-        RegionId.ZONA_ROJA -> Color(0xFF474C42)
-        else -> Color(0xFF55534F)
+    val style = WorldMapData.buildingRoomAt(gx, gy)?.style
+    val roofMain = when (style) {
+        HouseStyle.RESIDENCIAL -> Color(0xFF6B5747)
+        HouseStyle.RADIO_OFICINA -> Color(0xFF4F5456)
+        HouseStyle.TIENDA_GASOLINERA -> Color(0xFF6E534A)
+        HouseStyle.CLINICA_GRANJA -> Color(0xFF754738)
+        HouseStyle.ALMACEN_BUNKER -> Color(0xFF464D40)
+        HouseStyle.COMISARIA -> Color(0xFF3E4B5C)
+        HouseStyle.TALLER_MECANICO -> Color(0xFF5D534B)
+        HouseStyle.FARMACIA -> Color(0xFF486153)
+        HouseStyle.CABANA_BOSQUE -> Color(0xFF4B3A2C)
+        null -> when (region) {
+            RegionId.PUEBLO -> Color(0xFF635346)
+            RegionId.GRANJAS -> Color(0xFF634338)
+            RegionId.ZONA_ROJA -> Color(0xFF474C42)
+            else -> Color(0xFF55534F)
+        }
     }
     val dark = roofMain.copy(red = roofMain.red * 0.72f, green = roofMain.green * 0.72f, blue = roofMain.blue * 0.72f)
-    val hi = roofMain.copy(red = (roofMain.red * 1.18f).coerceAtMost(1f), green = (roofMain.green * 1.18f).coerceAtMost(1f), blue = (roofMain.blue * 1.18f).coerceAtMost(1f))
+    val hi = roofMain.copy(red = (roofMain.red * 1.22f).coerceAtMost(1f), green = (roofMain.green * 1.22f).coerceAtMost(1f), blue = (roofMain.blue * 1.22f).coerceAtMost(1f))
     drawRect(roofMain, Offset(px, py), Size(s + 1f, s + 1f))
-    for (i in 0..7) drawRect(dark, Offset(px + i * 2f * u, py), Size(0.85f * u, s + 1f))
-    drawRect(dark.copy(alpha = 0.7f), Offset(px, py + 7.5f * u), Size(s + 1f, u))
-    if (h % 3 == 0) drawRect(Color(0xFF7B4A34).copy(alpha = 0.58f), Offset(px + 2.5f * u, py + 3.5f * u), Size(5.8f * u, 3.4f * u))
-    if (h % 5 == 0) {
-        drawRect(outline, Offset(px + 9.4f * u, py + 3.2f * u), Size(4.6f * u, 4.6f * u))
-        drawRect(hi, Offset(px + 10.1f * u, py + 3.9f * u), Size(3.2f * u, 3.2f * u))
+
+    when (style) {
+        HouseStyle.RESIDENCIAL, HouseStyle.CABANA_BOSQUE -> {
+            // Staggered wood/slate shingle courses + brick/stone chimney
+            for (row in 0..3) {
+                val ry = py + row * 4f * u
+                drawRect(dark, Offset(px, ry + 3.1f * u), Size(s + 1f, 0.9f * u))
+                val off = if (row % 2 == 0) 0f else 2f * u
+                for (col in 0..3) {
+                    drawRect(dark.copy(alpha = 0.65f), Offset(px + off + col * 4f * u, ry), Size(0.8f * u, 3.5f * u))
+                }
+            }
+            if (h % 6 == 0) {
+                val chimColor = if (style == HouseStyle.CABANA_BOSQUE) Color(0xFF5C5852) else Color(0xFF7A493A)
+                drawRect(outline, Offset(px + 9.2f * u, py + 2.8f * u), Size(4.6f * u, 4.6f * u))
+                drawRect(chimColor, Offset(px + 9.9f * u, py + 3.5f * u), Size(3.2f * u, 3.2f * u))
+                drawRect(Color(0xFF1F1D1B), Offset(px + 10.6f * u, py + 4.2f * u), Size(1.8f * u, 1.8f * u))
+            }
+        }
+        HouseStyle.CLINICA_GRANJA -> {
+            // Curved terracotta clay tiles + faded red cross rooftop mark
+            for (i in 0..7) {
+                drawRect(dark, Offset(px + i * 2f * u, py), Size(0.8f * u, s + 1f))
+                drawRect(hi.copy(alpha = 0.45f), Offset(px + (i * 2f + 0.8f) * u, py), Size(0.6f * u, s + 1f))
+            }
+            if (h % 5 == 0) {
+                drawRect(Color(0xFFD9D4C8), Offset(px + 4f * u, py + 4f * u), Size(8f * u, 8f * u))
+                drawRect(Color(0xFF9F2F2A), Offset(px + 6.9f * u, py + 4.8f * u), Size(2.2f * u, 6.4f * u))
+                drawRect(Color(0xFF9F2F2A), Offset(px + 4.8f * u, py + 6.9f * u), Size(6.4f * u, 2.2f * u))
+            }
+        }
+        HouseStyle.FARMACIA -> {
+            // Flat sage roof with rooftop green medical cross
+            for (i in 0..3) drawRect(dark.copy(alpha = 0.5f), Offset(px, py + i * 4f * u), Size(s + 1f, 0.8f * u))
+            if (h % 4 == 1) {
+                drawRect(Color(0xFFD6E0D6), Offset(px + 4f * u, py + 4f * u), Size(8f * u, 8f * u))
+                drawRect(Color(0xFF2B8A55), Offset(px + 6.9f * u, py + 4.8f * u), Size(2.2f * u, 6.4f * u))
+                drawRect(Color(0xFF2B8A55), Offset(px + 4.8f * u, py + 6.9f * u), Size(6.4f * u, 2.2f * u))
+            }
+        }
+        HouseStyle.COMISARIA -> {
+            // Poured concrete slab roof with skylight & flashing precinct beacon
+            drawRect(dark.copy(alpha = 0.45f), Offset(px, py + 7.5f * u), Size(s + 1f, 0.9f * u))
+            drawRect(dark.copy(alpha = 0.45f), Offset(px + 7.5f * u, py), Size(0.9f * u, s + 1f))
+            if (h % 5 == 0) {
+                drawRect(outline, Offset(px + 3.2f * u, py + 3.8f * u), Size(9.6f * u, 5.4f * u))
+                drawRect(Color(0xFF6B8499), Offset(px + 3.9f * u, py + 4.5f * u), Size(8.2f * u, 4.0f * u))
+            } else if (h % 7 == 0) {
+                val redBlue = if (sin(pulse * 6.28f) > 0) Color(0xFFD94343) else Color(0xFF4B84D9)
+                drawCircle(redBlue.copy(alpha = 0.65f), 2.5f * u, Offset(px + 8 * u, py + 8 * u))
+            }
+        }
+        HouseStyle.TALLER_MECANICO -> {
+            // Rusty corrugated tin sheets
+            for (i in 0..7) drawRect(dark, Offset(px + i * 2f * u, py), Size(0.9f * u, s + 1f))
+            if (h % 3 == 0) drawRect(Color(0xFF7D452B).copy(alpha = 0.72f), Offset(px + 2f * u, py + 3f * u), Size(6.4f * u, 5.2f * u))
+            if (h % 4 == 2) {
+                drawRect(outline, Offset(px + 9f * u, py + 4f * u), Size(4.8f * u, 4.8f * u))
+                drawRect(Color(0xFF73797D), Offset(px + 9.7f * u, py + 4.7f * u), Size(3.4f * u, 3.4f * u))
+            }
+        }
+        HouseStyle.ALMACEN_BUNKER -> {
+            // Ribbed military steel roof + rivets & vent duct
+            for (i in 0..7) drawRect(dark, Offset(px + i * 2f * u, py), Size(0.9f * u, s + 1f))
+            drawRect(Color(0xAA9E822B), Offset(px, py + 14.2f * u), Size(s + 1f, 1.4f * u))
+            if (h % 4 == 0) {
+                drawRect(outline, Offset(px + 4.5f * u, py + 4.5f * u), Size(6.8f * u, 5.4f * u))
+                drawRect(Color(0xFF5D6656), Offset(px + 5.2f * u, py + 5.2f * u), Size(5.4f * u, 4.0f * u))
+            }
+        }
+        else -> {
+            // Radio office / shop / fallback weathered roof
+            for (i in 0..7) drawRect(dark, Offset(px + i * 2f * u, py), Size(0.85f * u, s + 1f))
+            drawRect(dark.copy(alpha = 0.7f), Offset(px, py + 7.5f * u), Size(s + 1f, u))
+            if (h % 3 == 0) drawRect(Color(0xFF7B4A34).copy(alpha = 0.58f), Offset(px + 2.5f * u, py + 3.5f * u), Size(5.8f * u, 3.4f * u))
+            if (h % 5 == 0) {
+                drawRect(outline, Offset(px + 9.4f * u, py + 3.2f * u), Size(4.6f * u, 4.6f * u))
+                drawRect(hi, Offset(px + 10.1f * u, py + 3.9f * u), Size(3.2f * u, 3.2f * u))
+            }
+        }
     }
     if (h % 13 == 0) {
         val bob = sin(pulse * 6.28f + gx).toFloat() * 0.7f * u
@@ -237,57 +391,53 @@ private fun DrawScope.drawLockedDoor(px: Float, py: Float, s: Float, u: Float, l
     drawCircle(if (locked) Color(0xFFD94A4A) else Color(0xFF9EE83B), 2.0f * u, Offset(px + 8 * u, py + 10 * u))
 }
 
-/** Detailed crimson pickup / rusted sedan matching reference screenshot #2! */
-private fun DrawScope.drawDetailedVehicleBody(gx: Int, gy: Int, px: Float, py: Float, s: Float, u: Float, outline: Color) {
-    val isCrimsonPickup = (gx + gy) % 2 == 1
-    val paint = if (isCrimsonPickup) Color(0xFF7C322B) else Color(0xFF4D6A83)
-    val dark = paint.copy(red = paint.red * 0.68f, green = paint.green * 0.68f, blue = paint.blue * 0.68f)
-    val hi = paint.copy(red = (paint.red * 1.24f).coerceAtMost(1f), green = (paint.green * 1.24f).coerceAtMost(1f), blue = (paint.blue * 1.24f).coerceAtMost(1f))
-
-    // Wide cast ground shadow
-    drawOval(Color(0x66000000), Offset(px - 0.5f * u, py + 11.2f * u), Size(18f * u, 4.4f * u))
-    // Oversized rubber tires with hubs
-    drawCircle(Color(0xFF171514), 2.5f * u, Offset(px + 4.2f * u, py + 12.2f * u))
-    drawCircle(Color(0xFF54504A), 1.0f * u, Offset(px + 4.2f * u, py + 12.2f * u))
-    drawCircle(Color(0xFF171514), 2.5f * u, Offset(px + 13.0f * u, py + 12.2f * u))
-    drawCircle(Color(0xFF54504A), 1.0f * u, Offset(px + 13.0f * u, py + 12.2f * u))
-
-    // Larger multi-layer chassis spanning slightly past tile edge
-    drawRoundRect(outline, Offset(px - 0.5f * u, py + 4.5f * u), Size(17.5f * u, 7.6f * u), CornerRadius(2 * u))
-    drawRoundRect(paint, Offset(px, py + 5.1f * u), Size(16.6f * u, 6.4f * u), CornerRadius(1.5f * u))
-    drawRoundRect(dark, Offset(px, py + 8.9f * u), Size(16.6f * u, 2.5f * u), CornerRadius(1f * u))
-    drawRect(hi.copy(alpha = 0.7f), Offset(px + 1f * u, py + 5.4f * u), Size(14f * u, 1.0f * u))
-    // Cabin & windshield sheen
-    drawRoundRect(outline, Offset(px + 2.8f * u, py + 1.0f * u), Size(12f * u, 4.8f * u), CornerRadius(2 * u))
-    drawRoundRect(paint, Offset(px + 3.4f * u, py + 1.6f * u), Size(10.8f * u, 3.6f * u), CornerRadius(1.5f * u))
-    drawRect(Color(0xFF282E33), Offset(px + 4.3f * u, py + 2.2f * u), Size(9f * u, 2.4f * u))
-    drawLine(Color(0x6692A8B5), Offset(px + 5.2f * u, py + 2.4f * u), Offset(px + 7.2f * u, py + 4.4f * u), strokeWidth = 0.8f * u)
-    // Side mirror, chrome bumper, rust blotch & warm headlight
-    drawRect(outline, Offset(px + 2.2f * u, py + 3.9f * u), Size(1.3f * u, 1.3f * u))
-    drawRect(Color(0xFF6B422E).copy(alpha = 0.75f), Offset(px + 0.8f * u, py + 5.6f * u), Size(2.8f * u, 2.3f * u))
-    drawRect(Color(0xFFDEC98E), Offset(px + 0.2f * u, py + 6.9f * u), Size(1.5f * u, 2.0f * u))
-    drawRect(Color(0xFF3F3D3A), Offset(px - 0.6f * u, py + 9.4f * u), Size(2.2f * u, 1.8f * u))
-}
-
-private fun DrawScope.drawDetailedVehicleTrunk(
-    gx: Int, gy: Int, px: Float, py: Float, s: Float, u: Float, pulse: Float, lock: LockedDoorOrTrunk?, outline: Color,
+/**
+ * Draws one of the 8 abandoned/destroyed pixel-art vehicle sprites centered over its footprint,
+ * complete with grounded cast shadow and a pulsing green loot indicator when unlooted.
+ */
+fun DrawScope.drawVehicleWreckSprite(
+    wreck: VehicleWreck,
+    bitmap: ImageBitmap,
+    originX: Float,
+    originY: Float,
+    tileSize: Float,
+    pulse: Float,
+    lock: LockedDoorOrTrunk?,
 ) {
-    val isCrimsonPickup = (gx + gy) % 2 == 0
-    val paint = if (isCrimsonPickup) Color(0xFF7C322B) else Color(0xFF4D6A83)
-    drawOval(Color(0x60000000), Offset(px - 0.5f * u, py + 11.2f * u), Size(15.5f * u, 4.2f * u))
-    drawCircle(Color(0xFF171514), 2.5f * u, Offset(px + 8.5f * u, py + 12.2f * u))
-    drawCircle(Color(0xFF54504A), 1.0f * u, Offset(px + 8.5f * u, py + 12.2f * u))
-    drawRoundRect(outline, Offset(px - 0.5f * u, py + 4.5f * u), Size(15f * u, 7.6f * u), CornerRadius(2 * u))
-    drawRoundRect(paint, Offset(px - 0.5f * u, py + 5.1f * u), Size(14.2f * u, 6.4f * u), CornerRadius(1.5f * u))
-    // Tailgate & taillight
-    drawRect(Color(0xFF9C2D27), Offset(px + 12.3f * u, py + 6.6f * u), Size(1.4f * u, 2.2f * u))
-    drawRect(Color(0xFF3F3D3A), Offset(px + 12.8f * u, py + 9.4f * u), Size(2.0f * u, 1.8f * u))
+    val footCenterX = originX + (wreck.anchorX + wreck.footprintW * 0.5f) * tileSize
+    val footBottomY = originY + (wreck.anchorY + wreck.footprintH) * tileSize
+    val drawW = (wreck.type.drawWidthTiles * tileSize).roundToInt().coerceAtLeast(32)
+    val drawH = (wreck.type.drawHeightTiles * tileSize).roundToInt().coerceAtLeast(24)
+    val dstLeft = (footCenterX - drawW * 0.5f).roundToInt()
+    val dstTop = (footBottomY - drawH * 0.88f).roundToInt()
+
+    // Soft dark oval cast shadow grounding the vehicle on asphalt/grass
+    drawOval(
+        color = Color(0x660D0C0A),
+        topLeft = Offset(dstLeft + drawW * 0.08f, dstTop + drawH * 0.62f),
+        size = Size(drawW * 0.84f, drawH * 0.32f),
+    )
+
+    drawImage(
+        image = bitmap,
+        dstOffset = IntOffset(dstLeft, dstTop),
+        dstSize = IntSize(drawW, drawH),
+        filterQuality = FilterQuality.None,
+    )
+
+    // Pulsing green lootable sparkle badge above unlooted vehicles
     if (lock != null && !lock.trunkLooted) {
+        val bx = footCenterX
+        val by = dstTop + drawH * 0.24f + sin(pulse * 6.28f).toFloat() * 3f
         val glow = Color(0xFF9EE83B)
-        drawCircle(glow.copy(alpha = 0.22f + abs(sin(pulse * Math.PI)).toFloat() * 0.25f), 5.6f * u, Offset(px + 7.5f * u, py + 5.5f * u))
-        drawRect(outline, Offset(px + 4.2f * u, py + 2.8f * u), Size(6.6f * u, 5.4f * u))
-        drawRect(Color(0xFF8C6B42), Offset(px + 4.8f * u, py + 3.4f * u), Size(5.4f * u, 4.2f * u))
-        drawRect(glow, Offset(px + 4.2f * u, py + 2.8f * u), Size(6.6f * u, 5.4f * u), style = Stroke(u * 0.7f))
+        drawCircle(
+            glow.copy(alpha = 0.20f + abs(sin(pulse * Math.PI)).toFloat() * 0.26f),
+            radius = tileSize * 0.34f,
+            center = Offset(bx, by),
+        )
+        drawRect(Color(0xFF1A1815), Offset(bx - 7f, by - 6f), Size(14f, 12f))
+        drawRect(Color(0xFF8C6B42), Offset(bx - 5.5f, by - 4.5f), Size(11f, 9f))
+        drawRect(glow, Offset(bx - 7f, by - 6f), Size(14f, 12f), style = Stroke(1.8f))
     }
 }
 

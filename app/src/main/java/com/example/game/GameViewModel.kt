@@ -1638,13 +1638,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                 }
-                if (tile == TileType.CAR_TRUNK) {
-                    val lock = state.lockables.values.find { it.worldX == tx && it.worldY == ty }
+                if (tile == TileType.CAR_TRUNK || tile == TileType.CAR_BODY) {
+                    val wreck = WorldMapData.vehicleWreckAt(tx, ty)
+                    val lock = if (wreck != null) {
+                        state.lockables[wreck.lockableId]
+                    } else {
+                        state.lockables.values.find { it.worldX == tx && it.worldY == ty }
+                    }
                     if (lock != null) {
                         return if (!lock.unlocked) {
-                            ContextualAction("Abrir maletero (llave)", "lock", "UNLOCK_DOOR_OR_TRUNK", lock.id, tx, ty)
+                            ContextualAction("Abrir ${lock.label}", "lock", "UNLOCK_DOOR_OR_TRUNK", lock.id, lock.worldX, lock.worldY)
                         } else if (!lock.trunkLooted) {
-                            ContextualAction("Lootear maletero", "loot", "LOOT_TRUNK", lock.id, tx, ty)
+                            ContextualAction("Registrar ${lock.label}", "loot", "LOOT_TRUNK", lock.id, lock.worldX, lock.worldY)
                         } else null
                     }
                 }

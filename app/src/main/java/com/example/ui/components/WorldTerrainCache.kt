@@ -112,7 +112,7 @@ object WorldTerrainCache {
                     }
                 }
 
-                // Auto-tiled cracked asphalt & worn dirt roads matching reference screenshot #2!
+                // Auto-tiled cracked asphalt & worn dirt roads with curbs, crosswalks, tire ruts & decals
                 val onRoad = isRoad(tile) && !(tile == TileType.TRASH_DEBRIS && !hasAdjacentRoad(grid, gx, gy))
                 if (onRoad) {
                     val isAsphalt = tile == TileType.ASPHALT || tile == TileType.CAR_BODY ||
@@ -123,48 +123,177 @@ object WorldTerrainCache {
                     val wR = neighborAt(grid, gx - 1, gy)?.let { isRoad(it) } == true
                     val eR = neighborAt(grid, gx + 1, gy)?.let { isRoad(it) } == true
 
-                    val roadMain = if (isAsphalt) 0xFF53504B.toInt() else 0xFF60594E.toInt()
-                    val roadEdge = if (isAsphalt) 0xFF625E55.toInt() else 0xFF6A6356.toInt()
-                    val roadDark = if (isAsphalt) 0xFF3E3B37.toInt() else 0xFF4E483E.toInt()
-                    val roadLite = if (isAsphalt) 0xFF6F6A62.toInt() else 0xFF787061.toInt()
+                    val roadMain = if (isAsphalt) 0xFF4F4C47.toInt() else 0xFF625B4F.toInt()
+                    val roadEdge = if (isAsphalt) 0xFF6E6A60.toInt() else 0xFF6E6658.toInt()
+                    val roadDark = if (isAsphalt) 0xFF393632.toInt() else 0xFF4E473D.toInt()
+                    val roadLite = if (isAsphalt) 0xFF69655D.toInt() else 0xFF7B7363.toInt()
 
-                    val padN = if (nR) 0f else 2f
-                    val padS = if (sR) 0f else 2f
-                    val padW = if (wR) 0f else 2f
-                    val padE = if (eR) 0f else 2f
+                    val padN = if (nR) 0f else if (isAsphalt) 3f else 2f
+                    val padS = if (sR) 0f else if (isAsphalt) 3f else 2f
+                    val padW = if (wR) 0f else if (isAsphalt) 3f else 2f
+                    val padE = if (eR) 0f else if (isAsphalt) 3f else 2f
 
                     p.style = Paint.Style.FILL
-                    p.color = roadEdge
-                    c.drawRect(px + padW * 0.4f, py + padN * 0.4f, px + TILE_PX - padE * 0.4f, py + TILE_PX - padS * 0.4f, p)
-                    p.color = roadMain
-                    c.drawRect(px + padW, py + padN, px + TILE_PX - padE, py + TILE_PX - padS, p)
+                    if (isAsphalt) {
+                        // Outer dusty curb shoulder + crisp stone curb slab with bevel
+                        p.color = 0xFF3D3934.toInt()
+                        c.drawRect(px, py, px + TILE_PX, py + TILE_PX, p)
+                        p.color = 0xFF817B70.toInt()
+                        if (!nR) {
+                            c.drawRect(px, py, px + TILE_PX, py + 3f, p)
+                            p.color = 0xFF999284.toInt()
+                            c.drawRect(px, py, px + TILE_PX, py + 1.2f, p)
+                            p.color = 0xFF4A4640.toInt()
+                            c.drawRect(px + 7.5f, py, px + 8.6f, py + 3f, p)
+                            c.drawRect(px + 15.5f, py, px + 16.6f, py + 3f, p)
+                        }
+                        if (!sR) {
+                            p.color = 0xFF787266.toInt()
+                            c.drawRect(px, py + TILE_PX - 3f, px + TILE_PX, py + TILE_PX, p)
+                            p.color = 0xFF948E80.toInt()
+                            c.drawRect(px, py + TILE_PX - 3f, px + TILE_PX, py + TILE_PX - 1.8f, p)
+                            p.color = 0xFF423E39.toInt()
+                            c.drawRect(px + 7.5f, py + TILE_PX - 3f, px + 8.6f, py + TILE_PX, p)
+                            c.drawRect(px + 15.5f, py + TILE_PX - 3f, px + 16.6f, py + TILE_PX, p)
+                        }
+                        if (!wR) {
+                            p.color = 0xFF7B756A.toInt()
+                            c.drawRect(px, py, px + 3f, py + TILE_PX, p)
+                            p.color = 0xFF969082.toInt()
+                            c.drawRect(px, py, px + 1.2f, py + TILE_PX, p)
+                            p.color = 0xFF45413C.toInt()
+                            c.drawRect(px, py + 7.5f, px + 3f, py + 8.6f, p)
+                            c.drawRect(px, py + 15.5f, px + 3f, py + 16.6f, p)
+                        }
+                        if (!eR) {
+                            p.color = 0xFF756F64.toInt()
+                            c.drawRect(px + TILE_PX - 3f, py, px + TILE_PX, py + TILE_PX, p)
+                            p.color = 0xFF908A7C.toInt()
+                            c.drawRect(px + TILE_PX - 3f, py, px + TILE_PX - 1.8f, py + TILE_PX, p)
+                            p.color = 0xFF403C37.toInt()
+                            c.drawRect(px + TILE_PX - 3f, py + 7.5f, px + TILE_PX, py + 8.6f, p)
+                            c.drawRect(px + TILE_PX - 3f, py + 15.5f, px + TILE_PX, py + 16.6f, p)
+                        }
+                        // Inner asphalt edge shadow next to curbs
+                        p.color = roadMain
+                        c.drawRect(px + padW, py + padN, px + TILE_PX - padE, py + TILE_PX - padS, p)
+                        p.color = 0xFF33302C.toInt()
+                        if (!nR) c.drawRect(px + padW, py + 3f, px + TILE_PX - padE, py + 4.5f, p)
+                        if (!sR) c.drawRect(px + padW, py + TILE_PX - 4.5f, px + TILE_PX - padE, py + TILE_PX - 3f, p)
+                        if (!wR) c.drawRect(px + 3f, py + padN, px + 4.5f, py + TILE_PX - padS, p)
+                        if (!eR) c.drawRect(px + TILE_PX - 4.5f, py + padN, px + TILE_PX - 3f, py + TILE_PX - padS, p)
+                    } else {
+                        p.color = roadEdge
+                        c.drawRect(px + padW * 0.4f, py + padN * 0.4f, px + TILE_PX - padE * 0.4f, py + TILE_PX - padS * 0.4f, p)
+                        p.color = roadMain
+                        c.drawRect(px + padW, py + padN, px + TILE_PX - padE, py + TILE_PX - padS, p)
+                        // Jagged worn edges blending smoothly into grass/dirt
+                        if (!nR) drawJaggedEdge(c, p, px, py, true, true, roadMain, baseEarth, gx, gy)
+                        if (!sR) drawJaggedEdge(c, p, px, py + TILE_PX - 3f, true, false, roadMain, baseEarth, gx, gy + 1)
+                        if (!wR) drawJaggedEdge(c, p, px, py, false, true, roadMain, baseEarth, gx, gy)
+                        if (!eR) drawJaggedEdge(c, p, px + TILE_PX - 3f, py, false, false, roadMain, baseEarth, gx + 1, gy)
+                    }
 
-                    // Jagged worn edges blending smoothly into grass/dirt
-                    if (!nR) drawJaggedEdge(c, p, px, py, true, true, roadMain, baseEarth, gx, gy)
-                    if (!sR) drawJaggedEdge(c, p, px, py + TILE_PX - 3f, true, false, roadMain, baseEarth, gx, gy + 1)
-                    if (!wR) drawJaggedEdge(c, p, px, py, false, true, roadMain, baseEarth, gx, gy)
-                    if (!eR) drawJaggedEdge(c, p, px + TILE_PX - 3f, py, false, false, roadMain, baseEarth, gx + 1, gy)
-
-                    // Heavy asphalt pebble grain & weathered fissures
-                    for (i in 0 until 20) {
+                    // Crisp multi-tone pixel aggregate grain
+                    for (i in 0 until 24) {
                         val sh = hash(gx * 41 + i * 3, gy * 19 + i * 5)
-                        val rx = px + 2f + (sh % 20)
-                        val ry = py + 2f + ((sh / 21) % 20)
-                        p.color = if (sh % 2 == 0) roadDark else roadLite
-                        c.drawRect(rx, ry, rx + 2f, ry + 1.5f, p)
+                        val rx = px + 3f + (sh % 18)
+                        val ry = py + 3f + ((sh / 21) % 18)
+                        p.color = when (sh % 4) {
+                            0 -> roadDark
+                            1 -> roadLite
+                            2 -> if (isAsphalt) 0xFF45423D.toInt() else roadDark
+                            else -> if (isAsphalt) 0xFF5D5952.toInt() else roadLite
+                        }
+                        c.drawRect(rx, ry, rx + 1.8f, ry + 1.4f, p)
                     }
+
+                    // Subtle darkened wheel tire ruts on horizontal & vertical lanes
+                    if (isAsphalt && (gy in 9..12 || gy in 34..35)) {
+                        p.color = 0x2A1F1D1A
+                        c.drawRect(px, py + 4f, px + TILE_PX, py + 8f, p)
+                        c.drawRect(px, py + 16f, px + TILE_PX, py + 20f, p)
+                    } else if (isAsphalt && gx in 45..47) {
+                        p.color = 0x2A1F1D1A
+                        c.drawRect(px + 4f, py, px + 8f, py + TILE_PX, p)
+                        c.drawRect(px + 16f, py, px + 20f, py + TILE_PX, p)
+                    }
+
+                    // Branching asphalt cracks with subtle pale dusty rim
                     if (isAsphalt && h0 % 3 == 0) {
-                        // Irregular dark asphalt cracks
-                        p.color = 0xFF2B2825.toInt()
-                        p.strokeWidth = 1.2f
-                        val sx = px + 2 + (h0 % 8)
+                        val sx = px + 3 + (h0 % 8)
                         val sy = py + 3 + ((h0 / 3) % 7)
+                        p.strokeWidth = 2.0f
+                        p.color = 0x55756E64
                         c.drawLine(sx, sy, sx + 8f, sy + 6f, p)
-                        c.drawLine(sx + 8f, sy + 6f, sx + 14f, sy + 9f, p)
-                        if (h0 % 6 == 0) c.drawLine(sx + 8f, sy + 6f, sx + 10f, sy + 14f, p)
+                        p.strokeWidth = 1.2f
+                        p.color = 0xFF23201D.toInt()
+                        c.drawLine(sx, sy, sx + 8f, sy + 6f, p)
+                        c.drawLine(sx + 8f, sy + 6f, sx + 14f, sy + 8f, p)
+                        if (h0 % 6 == 0) {
+                            c.drawLine(sx + 8f, sy + 6f, sx + 9f, sy + 14f, p)
+                            c.drawLine(sx + 4f, sy + 3f, sx + 2f, sy + 9f, p)
+                        }
                     }
-                    // Faint pale debris specks & discarded tire on wide asphalt roads (matching Foto 2!)
-                    if (isAsphalt && h0 % 14 == 0 && tile == TileType.ASPHALT) {
+
+                    // Dark motor oil stain decal on asphalt
+                    if (isAsphalt && h0 % 13 == 4 && tile == TileType.ASPHALT) {
+                        p.style = Paint.Style.FILL
+                        p.color = 0x48161412
+                        c.drawOval(px + 5f, py + 6f, px + 18f, py + 15f, p)
+                        p.color = 0x3335484E
+                        c.drawOval(px + 8f, py + 8f, px + 14f, py + 12f, p)
+                    }
+
+                    // Faded highway double-yellow centerlines (horizontal & north-south Zona Roja)
+                    val isVertHighway = gx == 46 && gy in 13..49
+                    val isHorizHighway = (gy == 10 && gx >= 25) || (gy == 34 && gx >= 39)
+                    val isPuebloCenter = gy == 11 && gx in 4..23
+                    val isCrosswalkTile = (gx == 25 && gy in 9..12) ||
+                        (gx == 30 && gy in 9..12) ||
+                        (gx == 45 && gy in 9..12) ||
+                        (gy == 12 && gx in 45..47) ||
+                        (gx == 45 && gy in 33..35)
+                    if (isAsphalt && isCrosswalkTile) {
+                        p.color = 0x8AA69E8E.toInt()
+                        if (gy == 12 && gx in 45..47) {
+                            for (i in 0 until 3) {
+                                c.drawRect(px + 3f + i * 7f, py + 4f, px + 7.5f + i * 7f, py + 20f, p)
+                            }
+                        } else {
+                            for (i in 0 until 3) {
+                                c.drawRect(px + 4f, py + 3f + i * 7f, px + 20f, py + 7.5f + i * 7f, p)
+                            }
+                        }
+                    } else if (isAsphalt && isHorizHighway && !(gx in 45..47)) {
+                        p.color = 0xA89E894B.toInt()
+                        c.drawRect(px, py + TILE_PX - 2.6f, px + TILE_PX, py + TILE_PX - 1.1f, p)
+                        p.color = 0x729E894B
+                        c.drawRect(px + 2f, py + TILE_PX - 5.2f, px + 18f, py + TILE_PX - 3.7f, p)
+                    } else if (isAsphalt && isVertHighway && !(gy in 9..12) && !(gy in 33..35)) {
+                        p.color = 0xA89E894B.toInt()
+                        c.drawRect(px + 10f, py, px + 11.4f, py + TILE_PX, p)
+                        p.color = 0x829E894B.toInt()
+                        c.drawRect(px + 12.6f, py + 2f, px + 14f, py + TILE_PX - 2f, p)
+                    } else if (isAsphalt && isPuebloCenter) {
+                        p.color = 0x88998B5A.toInt()
+                        if (gx % 2 == 0) {
+                            c.drawRect(px + 3f, py + 11f, px + 21f, py + 12.8f, p)
+                        }
+                    }
+
+                    // Cast-iron storm drain grates near asphalt curbs
+                    if (isAsphalt && tile == TileType.ASPHALT && !sR && h0 % 7 == 2) {
+                        p.color = 0xFF282522.toInt()
+                        c.drawRect(px + 6f, py + TILE_PX - 7.5f, px + 16f, py + TILE_PX - 3.5f, p)
+                        p.color = 0xFF56514A.toInt()
+                        for (g in 0..3) {
+                            c.drawRect(px + 7f + g * 2.3f, py + TILE_PX - 7f, px + 8.1f + g * 2.3f, py + TILE_PX - 4f, p)
+                        }
+                    }
+
+                    // Discarded tire & rubble specks
+                    if (isAsphalt && h0 % 18 == 0 && tile == TileType.ASPHALT) {
                         p.style = Paint.Style.STROKE
                         p.color = 0xFF22201E.toInt()
                         p.strokeWidth = 2.6f
@@ -177,10 +306,18 @@ object WorldTerrainCache {
                         c.drawRect(px + 6f, py + 16f, px + 9f, py + 18f, p)
                         c.drawRect(px + 10f, py + 15f, px + 12f, py + 17f, p)
                     }
-                    // Subtle center dashes on highways
-                    if (isAsphalt && ((gy == 10 && gx >= 25) || (gx == 46 && gy in 24..48) || (gy == 34 && gx >= 39))) {
-                        p.color = 0x77948358
-                        c.drawRect(px + 4f, py + 11f, px + 19f, py + 13f, p)
+
+                    // Creeping dry olive weeds poking through cracked asphalt edges
+                    if (isAsphalt && (!nR || !sR || !wR || !eR) && h0 % 2 == 0) {
+                        val wx = px + 4f + (h0 % 13)
+                        val wy = if (!nR) py + 2.5f else if (!sR) py + TILE_PX - 5.5f else py + 8f
+                        p.style = Paint.Style.FILL
+                        p.color = 0xFF484E36.toInt()
+                        c.drawRect(wx, wy, wx + 1.5f, wy + 3.6f, p)
+                        p.color = 0xFF6B704A.toInt()
+                        c.drawRect(wx + 1.6f, wy - 0.8f, wx + 3.0f, wy + 3.2f, p)
+                        p.color = 0xFF838456.toInt()
+                        c.drawRect(wx + 3.2f, wy + 0.5f, wx + 4.4f, wy + 3.0f, p)
                     }
                 }
 

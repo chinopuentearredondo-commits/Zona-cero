@@ -483,5 +483,177 @@ object WorldInteriorsData {
                 ),
             ),
         ),
+
+        // 11. COMISARÍA (LOCKED #3 of 3 — 3/14 ≈ 1/5 houses locked!) - Pueblo
+        "comisaria_pueblo" to InteriorRoom(
+            id = "comisaria_pueblo",
+            title = "Comisaría del Pueblo",
+            region = RegionId.PUEBLO,
+            style = HouseStyle.COMISARIA,
+            room1Label = "Guardia",
+            room2Label = "Armería / Celdas",
+            width = 10, height = 7,
+            dividerX = 5.0f, doorGapTop = 2.6f, doorGapBottom = 4.4f,
+            wallColorHex = 0xFF39424B,
+            floorColorHex = 0xFF42484F,
+            floor2ColorHex = 0xFF343A40,
+            exitX = 2.5f, exitY = 6.2f,
+            exitWorldX = 17, exitWorldY = 24,
+            worldOriginX = 14, worldOriginY = 20,
+            worldFootprintW = 6, worldFootprintH = 4,
+            containers = listOf(
+                InteriorContainer(
+                    id = "com_desk",
+                    label = "Escritorio de guardia",
+                    kind = "table",
+                    x = 1.8f, y = 1.6f,
+                    items = listOf(
+                        WorldMapData.item("pilas_aa", 2),
+                        WorldMapData.item("linterna_potente", 1, uses = 100),
+                        WorldMapData.item("navaja", 1),
+                    ),
+                ),
+                InteriorContainer(
+                    id = "com_armory",
+                    label = "Armero reforzado",
+                    kind = "crate",
+                    x = 7.7f, y = 1.6f,
+                    items = listOf(
+                        WorldMapData.item("bate_beisbol", 1, uses = 50),
+                        WorldMapData.item("botiquin_normal", 1),
+                        WorldMapData.item("cantimplora_militar", 1, uses = 4, waterMl = 2000),
+                    ),
+                ),
+            ),
+        ),
+
+        // 12. TALLER MECÁNICO (unlocked) - Carretera
+        "taller_mecanico" to InteriorRoom(
+            id = "taller_mecanico",
+            title = "Taller Mecánico",
+            region = RegionId.CARRETERA,
+            style = HouseStyle.TALLER_MECANICO,
+            room1Label = "Bahía de reparación",
+            room2Label = "Oficina / Bodega",
+            width = 10, height = 7,
+            dividerX = 5.0f, doorGapTop = 2.6f, doorGapBottom = 4.4f,
+            wallColorHex = 0xFF4A4239,
+            floorColorHex = 0xFF3E3D3A,
+            floor2ColorHex = 0xFF4B433B,
+            exitX = 2.5f, exitY = 6.2f,
+            exitWorldX = 34, exitWorldY = 14,
+            worldOriginX = 32, worldOriginY = 15,
+            worldFootprintW = 6, worldFootprintH = 4,
+            containers = listOf(
+                InteriorContainer(
+                    id = "tm_tools",
+                    label = "Banco de herramientas",
+                    kind = "shelf",
+                    x = 1.7f, y = 1.6f,
+                    items = listOf(
+                        WorldMapData.item("botas_trabajo", 1),
+                        WorldMapData.item("cuerda", 1, uses = 3),
+                        WorldMapData.item("pilas_aa", 2),
+                    ),
+                ),
+                InteriorContainer(
+                    id = "tm_crate",
+                    label = "Caja de repuestos",
+                    kind = "crate",
+                    x = 7.8f, y = 1.7f,
+                    items = listOf(
+                        WorldMapData.item("cerillos", 1, uses = 10),
+                        WorldMapData.item("bebida_energetica", 2),
+                        WorldMapData.item("mochila_chica", 1),
+                    ),
+                ),
+            ),
+        ),
+
+        // 13. FARMACIA DEL CRUCE (unlocked) - Granjas
+        "farmacia_cruce" to InteriorRoom(
+            id = "farmacia_cruce",
+            title = "Farmacia del Cruce",
+            region = RegionId.GRANJAS,
+            style = HouseStyle.FARMACIA,
+            room1Label = "Mostrador",
+            room2Label = "Almacén médico",
+            width = 10, height = 7,
+            dividerX = 5.0f, doorGapTop = 2.6f, doorGapBottom = 4.4f,
+            wallColorHex = 0xFF3E5248,
+            floorColorHex = 0xFF5D6660,
+            floor2ColorHex = 0xFF4B544E,
+            exitX = 2.5f, exitY = 6.2f,
+            exitWorldX = 9, exitWorldY = 48,
+            worldOriginX = 4, worldOriginY = 49,
+            worldFootprintW = 7, worldFootprintH = 4,
+            containers = listOf(
+                InteriorContainer(
+                    id = "fc_med",
+                    label = "Estante farmacéutico",
+                    kind = "medkit",
+                    x = 1.7f, y = 1.6f,
+                    items = listOf(
+                        WorldMapData.item("antibioticos", 1),
+                        WorldMapData.item("analgesicas", 2),
+                        WorldMapData.item("vendaje_gasa", 2),
+                    ),
+                ),
+                InteriorContainer(
+                    id = "fc_back",
+                    label = "Gabinete sellado",
+                    kind = "cabinet",
+                    x = 7.8f, y = 1.6f,
+                    items = listOf(
+                        WorldMapData.item("yodo", 2),
+                        WorldMapData.item("tabletas_purificadoras", 1, uses = 4),
+                        WorldMapData.item("agua_purificada", 2),
+                    ),
+                ),
+            ),
+        ),
+
+        // 14. CABAÑA DEL GUARDABOSQUES (unlocked) - Bosque
+        "cabana_guardabosques" to InteriorRoom(
+            id = "cabana_guardabosques",
+            title = "Cabaña Guardabosques",
+            region = RegionId.BOSQUE,
+            style = HouseStyle.CABANA_BOSQUE,
+            room1Label = "Estancia",
+            room2Label = "Refugio",
+            width = 10, height = 7,
+            dividerX = 5.0f, doorGapTop = 2.6f, doorGapBottom = 4.4f,
+            wallColorHex = 0xFF4E3B2B,
+            floorColorHex = 0xFF5A422E,
+            floor2ColorHex = 0xFF4A3626,
+            exitX = 2.5f, exitY = 6.2f,
+            exitWorldX = 34, exitWorldY = 41,
+            worldOriginX = 32, worldOriginY = 37,
+            worldFootprintW = 6, worldFootprintH = 4,
+            containers = listOf(
+                InteriorContainer(
+                    id = "cg_shelf",
+                    label = "Repisa del bosque",
+                    kind = "shelf",
+                    x = 1.6f, y = 1.6f,
+                    items = listOf(
+                        WorldMapData.item("cuerda", 1, uses = 3),
+                        WorldMapData.item("cerillos", 1, uses = 10),
+                        WorldMapData.item("frijoles", 1),
+                    ),
+                ),
+                InteriorContainer(
+                    id = "cg_crate",
+                    label = "Baúl de explorador",
+                    kind = "crate",
+                    x = 7.7f, y = 1.6f,
+                    items = listOf(
+                        WorldMapData.item("brujula", 1),
+                        WorldMapData.item("purificador_portatil", 1, uses = 5),
+                        WorldMapData.item("chiles", 1),
+                    ),
+                ),
+            ),
+        ),
     )
 }

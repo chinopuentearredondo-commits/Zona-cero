@@ -6,6 +6,8 @@ import com.example.game.model.InventoryItem
 import com.example.game.model.LockedDoorOrTrunk
 import com.example.game.model.RegionId
 import com.example.game.model.TileType
+import com.example.game.model.VehicleWreck
+import com.example.game.model.VehicleWreckType
 import java.util.UUID
 
 /**
@@ -19,12 +21,36 @@ object WorldMapData {
     const val MAP_W = 56
     const val MAP_H = 56
 
-    const val CURRENT_MAP_VERSION = 2
+    const val CURRENT_MAP_VERSION = 3
     const val SPAWN_X = 12.0f
     const val SPAWN_Y = 11.5f
     const val MAX_HOUSE_DOOR_X = 17.5f
     const val MAX_HOUSE_DOOR_Y = 17.5f
     const val ROPE_LEDGE_ID = "ledge_30_45"
+
+    /** 8 distinct abandoned/destroyed vehicles distributed by region — all directly lootable! */
+    val vehicleWrecks: List<VehicleWreck> = listOf(
+        VehicleWreck("w_carro", VehicleWreckType.CARRO_OXIDADO, 20, 11, 2, 1, "trunk_carro"),
+        VehicleWreck("w_taxi", VehicleWreckType.TAXI, 28, 10, 2, 1, "trunk_taxi"),
+        VehicleWreck("w_furgoneta", VehicleWreckType.FURGONETA, 35, 11, 2, 1, "trunk_furgoneta"),
+        VehicleWreck("w_camion", VehicleWreckType.CAMION_CARGA, 47, 10, 3, 1, "trunk_camion"),
+        VehicleWreck("w_heli_civil", VehicleWreckType.HELI_CIVIL, 26, 26, 3, 2, "trunk_heli_civil"),
+        VehicleWreck("w_tanque", VehicleWreckType.TANQUE_MILITAR, 41, 34, 3, 1, "trunk_tanque"),
+        VehicleWreck("w_blindado", VehicleWreckType.BLINDADO_CALCINADO, 49, 34, 2, 1, "trunk_blindado"),
+        VehicleWreck("w_heli_militar", VehicleWreckType.HELI_MILITAR, 49, 44, 3, 2, "trunk_heli_militar"),
+    )
+
+    fun vehicleWreckAt(x: Int, y: Int): VehicleWreck? = vehicleWrecks.firstOrNull { w ->
+        x in w.anchorX until (w.anchorX + w.footprintW) &&
+            y in w.anchorY until (w.anchorY + w.footprintH)
+    }
+
+    private val cachedBuildingRooms by lazy { WorldInteriorsData.buildInteriors().values.toList() }
+
+    fun buildingRoomAt(x: Int, y: Int): InteriorRoom? = cachedBuildingRooms.firstOrNull { r ->
+        x in r.worldOriginX until (r.worldOriginX + r.worldFootprintW) &&
+            y in r.worldOriginY until (r.worldOriginY + r.worldFootprintH)
+    }
 
     fun cellKey(x: Int, y: Int): Int = y * MAP_W + x
 
@@ -138,9 +164,14 @@ object WorldMapData {
         placeBuilding(grid, 15, 5, 6, 4, doorX = 17, doorY = 8, locked = false)
         // 3. Max's House (15..20, 14..17) - unlocked
         placeBuilding(grid, 15, 14, 6, 4, doorX = 17, doorY = 17, locked = false)
-        // 4. Locked Pueblo House (4..9, 14..17) - LOCKED #1 (1/5 houses)
+        // 4. Locked Pueblo House (4..9, 14..17) - LOCKED #1 (3/14 ≈ 1/5 houses)
         placeBuilding(grid, 4, 14, 6, 4, doorX = 7, doorY = 17, locked = true)
         grid[18][7] = TileType.DIRT_PATH
+        // 11. Pueblo Police Station / Comisaría (14..19, 20..23) - LOCKED #3 (3/14 ≈ 1/5 houses)
+        placeBuilding(grid, 14, 20, 6, 4, doorX = 17, doorY = 23, locked = true)
+        for (x in 13..18) grid[24][x] = TileType.DIRT_PATH
+        // Key #3 hiding spot STRICTLY near locked Comisaría (door 17,23 -> pot 20,22 = 3 tiles away!)
+        grid[22][20] = TileType.POT
 
         // Town water faucet & decorative props
         grid[9][14] = TileType.WATER_FAUCET
@@ -190,15 +221,12 @@ object WorldMapData {
         // 7. Highway Warehouse (39..45, 14..17) - unlocked
         placeBuilding(grid, 39, 14, 7, 4, doorX = 42, doorY = 14, locked = false)
         grid[13][42] = TileType.DIRT_PATH
+        // 12. Mechanic Workshop / Taller Mecánico (32..37, 15..18) - unlocked
+        placeBuilding(grid, 32, 15, 6, 4, doorX = 34, doorY = 15, locked = false)
+        grid[14][34] = TileType.DIRT_PATH
+        grid[13][34] = TileType.DIRT_PATH
 
-        // Detailed vehicles along wide highway (directly lootable trunks — no random keys!)
-        grid[10][27] = TileType.CAR_BODY
-        grid[10][28] = TileType.CAR_TRUNK
-        grid[12][35] = TileType.CAR_BODY
-        grid[12][36] = TileType.CAR_TRUNK
-        grid[10][48] = TileType.CAR_BODY
-        grid[10][49] = TileType.CAR_TRUNK
-        // Buses parked on shoulders
+        // Buses parked on highway shoulders (the 8 VehicleWrecks are stamped right below!)
         grid[12][25] = TileType.BUS_LEFT
         grid[12][26] = TileType.BUS_RIGHT
         grid[12][50] = TileType.BUS_LEFT
@@ -244,6 +272,10 @@ object WorldMapData {
         grid[36][8] = TileType.WATER_PUDDLE
         grid[30][22] = TileType.STALL
         for (x in 2..22) grid[48][x] = TileType.FENCE
+        // 13. Crossroads Pharmacy / Farmacia del Cruce (4..10, 49..52) - unlocked
+        placeBuilding(grid, 4, 49, 7, 4, doorX = 9, doorY = 49, locked = false)
+        grid[48][9] = TileType.DIRT_PATH
+        for (y in 36..47) grid[y][9] = TileType.DIRT_PATH
         listOf(2 to 26, 22 to 26, 23 to 27, 4 to 46, 21 to 46, 22 to 39)
             .forEach { (x, y) -> grid[y][x] = TileType.TREE }
         listOf(11 to 26, 22 to 32, 9 to 45, 18 to 36)
@@ -303,15 +335,30 @@ object WorldMapData {
         // Key #2 hiding spot STRICTLY near locked bunker (door 45,39 -> rock 49,38 = 4 tiles away!)
         grid[38][49] = TileType.ROCK
 
-        // Military vehicle & street lights
-        grid[35][50] = TileType.CAR_BODY
-        grid[35][51] = TileType.CAR_TRUNK
+        // 14. Ranger Cabin / Cabaña Guardabosques (32..37, 37..40) - unlocked
+        for (y in 36..41) for (x in 31..38) grid[y][x] = TileType.GRASS
+        placeBuilding(grid, 32, 37, 6, 4, doorX = 34, doorY = 40, locked = false)
+        for (x in 31..34) grid[41][x] = TileType.DIRT_PATH
+        // Clear rescue helicopter landing clearing in Bosque
+        for (y in 25..28) for (x in 25..29) grid[y][x] = TileType.GRASS
+
+        // Street lights in Zona Roja
         grid[32][41] = TileType.STREET_LIGHT
         grid[37][49] = TileType.STREET_LIGHT
 
         // Dead twisted red-zone trees
         listOf(40 to 24, 51 to 25, 52 to 26, 52 to 32, 52 to 44, 41 to 46, 49 to 49)
             .forEach { (x, y) -> grid[y][x] = TileType.TREE }
+
+        // Stamp collision & interactive loot tiles for all 8 distinct VehicleWrecks
+        for (wreck in vehicleWrecks) {
+            for (wy in wreck.anchorY until wreck.anchorY + wreck.footprintH) {
+                for (wx in wreck.anchorX until wreck.anchorX + wreck.footprintW) {
+                    val isPrimary = (wx == wreck.anchorX && wy == wreck.anchorY)
+                    grid[wy][wx] = if (isPrimary) TileType.CAR_TRUNK else TileType.CAR_BODY
+                }
+            }
+        }
 
         return grid
     }
@@ -335,7 +382,7 @@ object WorldMapData {
     }
 
     /**
-     * Strictly 2 house keys total — one right next to each locked house (2/10 = 1/5 houses locked!).
+     * Strictly 3 house keys total — one right next to each locked house (3/14 ≈ 1/5 houses locked!).
      * No random keys scattered across the map.
      */
     fun initialHiddenKeys(): List<HiddenKeySpot> = listOf(
@@ -345,6 +392,13 @@ object WorldMapData {
             kind = "maceta",
             keyLabel = "Llave de la casa cerrada",
             targetLockableId = "door_pueblo_cerrada",
+        ),
+        HiddenKeySpot(
+            id = "key_comisaria",
+            worldX = 20, worldY = 22,
+            kind = "maceta",
+            keyLabel = "Llave de la comisaría",
+            targetLockableId = "door_comisaria",
         ),
         HiddenKeySpot(
             id = "key_bunker_militar",
@@ -364,6 +418,14 @@ object WorldMapData {
             interiorId = "pueblo_cerrada",
             unlocked = false,
         ),
+        "door_comisaria" to LockedDoorOrTrunk(
+            id = "door_comisaria",
+            worldX = 17, worldY = 23,
+            label = "Comisaría del Pueblo",
+            isTrunk = false,
+            interiorId = "comisaria_pueblo",
+            unlocked = false,
+        ),
         "door_militar" to LockedDoorOrTrunk(
             id = "door_militar",
             worldX = 45, worldY = 39,
@@ -372,42 +434,74 @@ object WorldMapData {
             interiorId = "puesto_militar",
             unlocked = false,
         ),
-        // Car trunks are unlocked for direct exploration (no stray keys everywhere!)
-        "trunk_1" to LockedDoorOrTrunk(
-            id = "trunk_1",
+        // All 8 sheet-2 abandoned/destroyed vehicles — unlocked for direct exploration & region-scaled loot!
+        "trunk_carro" to LockedDoorOrTrunk(
+            id = "trunk_carro",
+            worldX = 20, worldY = 11,
+            label = "Carro oxidado",
+            isTrunk = true,
+            unlocked = true,
+            trunkLoot = listOf(item("atun", 1), item("botella_vacia", 1), item("cerillos", 1, uses = 10), item("vendaje_gasa", 1)),
+        ),
+        "trunk_taxi" to LockedDoorOrTrunk(
+            id = "trunk_taxi",
             worldX = 28, worldY = 10,
-            label = "Maletero de camioneta roja",
+            label = "Taxi abandonado",
             isTrunk = true,
             unlocked = true,
-            trunkLoot = listOf(item("atun", 1), item("bebida_energetica", 1), item("vendaje_gasa", 1), item("pilas_aa", 1)),
+            trunkLoot = listOf(item("pilas_aa", 2), item("linterna_vieja", 1, uses = 100), item("bebida_energetica", 1)),
         ),
-        "trunk_2" to LockedDoorOrTrunk(
-            id = "trunk_2",
-            worldX = 36, worldY = 12,
-            label = "Maletero de sedán oxidado",
+        "trunk_furgoneta" to LockedDoorOrTrunk(
+            id = "trunk_furgoneta",
+            worldX = 35, worldY = 11,
+            label = "Furgoneta borgoña",
             isTrunk = true,
             unlocked = true,
-            trunkLoot = listOf(item("mascara_gas", 1), item("bate_beisbol", 1), item("pastillas_antirrad", 1)),
+            trunkLoot = listOf(item("frijoles", 1), item("agua_purificada", 2), item("navaja", 1), item("cuerda", 1, uses = 3)),
         ),
-        "trunk_3" to LockedDoorOrTrunk(
-            id = "trunk_3",
-            worldX = 49, worldY = 10,
-            label = "Maletero blindado",
+        "trunk_camion" to LockedDoorOrTrunk(
+            id = "trunk_camion",
+            worldX = 47, worldY = 10,
+            label = "Camión de carga",
             isTrunk = true,
             unlocked = true,
-            trunkLoot = listOf(item("traje_ligero", 1), item("autoinyector", 1), item("botiquin_normal", 1)),
+            trunkLoot = listOf(item("mochila_grande", 1), item("bate_beisbol", 1, uses = 50), item("botas_trabajo", 1)),
         ),
-        "trunk_4" to LockedDoorOrTrunk(
-            id = "trunk_4",
-            worldX = 51, worldY = 35,
-            label = "Camión militar",
+        "trunk_heli_civil" to LockedDoorOrTrunk(
+            id = "trunk_heli_civil",
+            worldX = 26, worldY = 26,
+            label = "Helicóptero de rescate",
             isTrunk = true,
             unlocked = true,
-            trunkLoot = listOf(item("traje_militar", 1), item("geiger_mejorado", 1), item("mochila_militar", 1)),
+            trunkLoot = listOf(item("botiquin_normal", 1), item("morfina", 1), item("brujula", 1), item("linterna_potente", 1, uses = 100)),
+        ),
+        "trunk_tanque" to LockedDoorOrTrunk(
+            id = "trunk_tanque",
+            worldX = 41, worldY = 34,
+            label = "Tanque militar",
+            isTrunk = true,
+            unlocked = true,
+            trunkLoot = listOf(item("traje_militar", 1), item("botiquin_militar", 1), item("cantimplora_militar", 1, uses = 4, waterMl = 2000)),
+        ),
+        "trunk_blindado" to LockedDoorOrTrunk(
+            id = "trunk_blindado",
+            worldX = 49, worldY = 34,
+            label = "Blindado calcinado",
+            isTrunk = true,
+            unlocked = true,
+            trunkLoot = listOf(item("mascara_gas", 1), item("pastillas_antirrad", 2), item("autoinyector", 1)),
+        ),
+        "trunk_heli_militar" to LockedDoorOrTrunk(
+            id = "trunk_heli_militar",
+            worldX = 49, worldY = 44,
+            label = "Helicóptero militar",
+            isTrunk = true,
+            unlocked = true,
+            trunkLoot = listOf(item("geiger_mejorado", 1), item("mochila_militar", 1), item("yodo", 2)),
         ),
     )
 
-    /** Doors mapping (worldX, worldY) -> interiorId for all 8 unlocked entrances. */
+    /** Doors mapping (worldX, worldY) -> interiorId for all 11 unlocked entrances. */
     val unlockedDoorEntrances: Map<Pair<Int, Int>, String> = mapOf(
         (8 to 8) to "radio_station",
         (17 to 8) to "casa_inicial",
@@ -415,7 +509,10 @@ object WorldMapData {
         (33 to 7) to "tienda_carretera",
         (44 to 7) to "oficina_carretera",
         (42 to 14) to "almacen_carretera",
+        (34 to 15) to "taller_mecanico",
         (17 to 30) to "granero",
+        (9 to 49) to "farmacia_cruce",
+        (34 to 40) to "cabana_guardabosques",
         (45 to 29) to "hospital_ruinas",
     )
 

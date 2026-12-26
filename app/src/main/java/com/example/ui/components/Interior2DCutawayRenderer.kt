@@ -269,23 +269,139 @@ private fun DrawScope.drawStyledFloor(
                 drawRect(Color(0x66C9A230), Offset(x + w - cell * 0.4f, y + h * 0.2f), Size(cell * 0.16f, h * 0.6f))
             }
         }
+        HouseStyle.COMISARIA -> {
+            // Cool precinct checkerboard stone floor + subtle blue divider strip
+            val tileSz = cell * 0.6f
+            var gy = y
+            var r = 0
+            while (gy < y + h) {
+                var gx = x
+                var c = 0
+                while (gx < x + w) {
+                    val col = if ((r + c) % 2 == 0) base else dark.copy(alpha = 0.88f)
+                    val tw = minOf(tileSz, x + w - gx)
+                    val th = minOf(tileSz, y + h - gy)
+                    drawRect(col, Offset(gx, gy), Size(tw, th))
+                    drawRect(Color(0xFF1D242B).copy(alpha = 0.55f), Offset(gx, gy), Size(tw, th), style = Stroke(1f))
+                    gx += tileSz
+                    c++
+                }
+                gy += tileSz
+                r++
+            }
+            if (isSecondaryRoom) {
+                // Holding cell floor bar shadow
+                for (i in 0..3) {
+                    drawLine(Color(0x38000000), Offset(x + w * 0.15f + i * cell * 0.7f, y), Offset(x + w * 0.15f + i * cell * 0.7f, y + h), strokeWidth = 2.5f)
+                }
+            }
+        }
+        HouseStyle.TALLER_MECANICO -> {
+            // Oil-stained garage concrete with yellow bay markings
+            val slab = cell * 1.1f
+            var gy = y
+            while (gy < y + h) {
+                var gx = x
+                while (gx < x + w) {
+                    val tw = minOf(slab, x + w - gx)
+                    val th = minOf(slab, y + h - gy)
+                    drawRect(dark.copy(alpha = 0.75f), Offset(gx, gy), Size(tw, th), style = Stroke(1.8f))
+                    gx += slab
+                }
+                gy += slab
+            }
+            if (!isSecondaryRoom) {
+                drawOval(Color(0x55181512), Offset(x + w * 0.25f, y + h * 0.35f), Size(w * 0.52f, h * 0.35f))
+                drawRect(Color(0x88C79B2A), Offset(x + w * 0.12f, y + h * 0.18f), Size(w * 0.72f, 4f))
+                drawRect(Color(0x88C79B2A), Offset(x + w * 0.12f, y + h * 0.80f), Size(w * 0.72f, 4f))
+            }
+        }
+        HouseStyle.FARMACIA -> {
+            // Clean pale-sage pharmacy tiles with worn scuffs
+            val tileSz = cell * 0.52f
+            var gy = y
+            var r = 0
+            while (gy < y + h) {
+                var gx = x
+                var c = 0
+                while (gx < x + w) {
+                    val col = if ((r + c) % 2 == 0) base else hi.copy(alpha = 0.9f)
+                    val tw = minOf(tileSz, x + w - gx)
+                    val th = minOf(tileSz, y + h - gy)
+                    drawRect(col, Offset(gx, gy), Size(tw, th))
+                    drawRect(Color(0xFF28382F).copy(alpha = 0.35f), Offset(gx, gy), Size(tw, th), style = Stroke(1f))
+                    gx += tileSz
+                    c++
+                }
+                gy += tileSz
+                r++
+            }
+        }
+        HouseStyle.CABANA_BOSQUE -> {
+            // Rustic dark pine timber planks + braided cabin rug
+            val plankH = cell * 0.30f
+            var py = y
+            var row = 0
+            while (py < y + h) {
+                drawLine(Color(0xFF281C13), Offset(x, py), Offset(x + w, py), strokeWidth = 1.6f)
+                val step = cell * 1.15f
+                var px = x + if (row % 2 == 0) step * 0.35f else step * 0.78f
+                while (px < x + w) {
+                    drawLine(dark.copy(alpha = 0.7f), Offset(px, py), Offset(px, minOf(py + plankH, y + h)), strokeWidth = 1.2f)
+                    px += step
+                }
+                py += plankH
+                row++
+            }
+            if (isSecondaryRoom) {
+                drawRect(Color(0xFF4F5C3B), Offset(x + w * 0.18f, y + h * 0.28f), Size(w * 0.62f, h * 0.44f))
+                drawRect(Color(0xFF7D6B48), Offset(x + w * 0.23f, y + h * 0.34f), Size(w * 0.52f, h * 0.32f), style = Stroke(2.2f))
+            }
+        }
     }
 }
 
 private fun DrawScope.drawBackWallProps(style: HouseStyle, left: Float, top: Float, boxW: Float, backBandH: Float, cell: Float) {
     // Dark recessed doorway/vent silhouette matching Foto 1
     drawRect(Color(0xFF1E211E), Offset(left + boxW * 0.68f, top + backBandH * 0.12f), Size(cell * 0.9f, backBandH * 0.88f))
-    if (style == HouseStyle.RADIO_OFICINA || style == HouseStyle.ALMACEN_BUNKER) {
-        // Wall notice board / electrical box
-        drawRect(Color(0xFF424A46), Offset(left + boxW * 0.28f, top + backBandH * 0.2f), Size(cell * 0.95f, backBandH * 0.56f))
-        drawRect(Color(0xFF9E8A58), Offset(left + boxW * 0.30f, top + backBandH * 0.28f), Size(cell * 0.26f, backBandH * 0.28f))
-        drawRect(Color(0xFF8C3B34), Offset(left + boxW * 0.34f, top + backBandH * 0.32f), Size(cell * 0.22f, backBandH * 0.22f))
-    } else if (style == HouseStyle.CLINICA_GRANJA) {
-        // Faded medical cross plaque
-        val cx = left + boxW * 0.24f
-        val cy = top + backBandH * 0.48f
-        drawRect(Color(0xFF9C3832), Offset(cx - cell * 0.08f, cy - cell * 0.22f), Size(cell * 0.16f, cell * 0.44f))
-        drawRect(Color(0xFF9C3832), Offset(cx - cell * 0.22f, cy - cell * 0.08f), Size(cell * 0.44f, cell * 0.16f))
+    when (style) {
+        HouseStyle.RADIO_OFICINA, HouseStyle.ALMACEN_BUNKER -> {
+            drawRect(Color(0xFF424A46), Offset(left + boxW * 0.28f, top + backBandH * 0.2f), Size(cell * 0.95f, backBandH * 0.56f))
+            drawRect(Color(0xFF9E8A58), Offset(left + boxW * 0.30f, top + backBandH * 0.28f), Size(cell * 0.26f, backBandH * 0.28f))
+            drawRect(Color(0xFF8C3B34), Offset(left + boxW * 0.34f, top + backBandH * 0.32f), Size(cell * 0.22f, backBandH * 0.22f))
+        }
+        HouseStyle.CLINICA_GRANJA -> {
+            val cx = left + boxW * 0.24f
+            val cy = top + backBandH * 0.48f
+            drawRect(Color(0xFF9C3832), Offset(cx - cell * 0.08f, cy - cell * 0.22f), Size(cell * 0.16f, cell * 0.44f))
+            drawRect(Color(0xFF9C3832), Offset(cx - cell * 0.22f, cy - cell * 0.08f), Size(cell * 0.44f, cell * 0.16f))
+        }
+        HouseStyle.FARMACIA -> {
+            val cx = left + boxW * 0.24f
+            val cy = top + backBandH * 0.48f
+            drawRect(Color(0xFF339960), Offset(cx - cell * 0.08f, cy - cell * 0.22f), Size(cell * 0.16f, cell * 0.44f))
+            drawRect(Color(0xFF339960), Offset(cx - cell * 0.22f, cy - cell * 0.08f), Size(cell * 0.44f, cell * 0.16f))
+        }
+        HouseStyle.COMISARIA -> {
+            // Wanted / precinct bulletin board
+            drawRect(Color(0xFF30445E), Offset(left + boxW * 0.22f, top + backBandH * 0.18f), Size(cell * 1.4f, backBandH * 0.62f))
+            drawRect(Color(0xFFD6C89E), Offset(left + boxW * 0.24f, top + backBandH * 0.26f), Size(cell * 0.3f, backBandH * 0.36f))
+            drawRect(Color(0xFFD6C89E), Offset(left + boxW * 0.30f, top + backBandH * 0.26f), Size(cell * 0.3f, backBandH * 0.36f))
+        }
+        HouseStyle.TALLER_MECANICO -> {
+            // Tool pegboard on back wall
+            drawRect(Color(0xFF3B3632), Offset(left + boxW * 0.18f, top + backBandH * 0.20f), Size(cell * 1.5f, backBandH * 0.58f))
+            for (t in 0..4) {
+                drawRect(Color(0xFF8C9296), Offset(left + boxW * (0.20f + t * 0.025f), top + backBandH * 0.28f), Size(4f, backBandH * 0.38f))
+            }
+        }
+        HouseStyle.CABANA_BOSQUE -> {
+            // Stone hearth fireplace silhouette
+            drawRect(Color(0xFF56524B), Offset(left + boxW * 0.20f, top + backBandH * 0.10f), Size(cell * 1.25f, backBandH * 0.90f))
+            drawRect(Color(0xFF211B16), Offset(left + boxW * 0.23f, top + backBandH * 0.34f), Size(cell * 0.72f, backBandH * 0.66f))
+            drawCircle(Color(0x88D96B29), cell * 0.16f, Offset(left + boxW * 0.265f, top + backBandH * 0.74f))
+        }
+        else -> Unit
     }
 }
 
@@ -293,7 +409,6 @@ private fun DrawScope.drawStyleFurniture(style: HouseStyle, left: Float, top: Fl
     val outline = Color(0xFF141513)
     when (style) {
         HouseStyle.RESIDENCIAL -> {
-            // Simple bed in room 2 lower corner
             val bx = left + 7.2f * cell
             val by = top + 4.9f * cell
             drawRect(outline, Offset(bx, by), Size(cell * 2.1f, cell * 1.3f))
@@ -302,7 +417,6 @@ private fun DrawScope.drawStyleFurniture(style: HouseStyle, left: Float, top: Fl
             drawRect(Color(0xFF4F5E51), Offset(bx + cell * 0.72f, by + cell * 0.1f), Size(cell * 1.22f, cell * 1.0f))
         }
         HouseStyle.TIENDA_GASOLINERA -> {
-            // Long retail counter right side (like Foto 1 right counter!)
             val cx = left + 2.8f * cell
             val cy = top + 3.2f * cell
             drawRect(outline, Offset(cx, cy), Size(cell * 1.4f, cell * 0.65f))
@@ -310,7 +424,6 @@ private fun DrawScope.drawStyleFurniture(style: HouseStyle, left: Float, top: Fl
             drawRect(Color(0xFF282623), Offset(cx + cell * 0.9f, cy + cell * 0.14f), Size(cell * 0.34f, cell * 0.34f))
         }
         HouseStyle.RADIO_OFICINA -> {
-            // Tall dark filing cabinets along back wall
             for (i in 0..1) {
                 val fx = left + (3.0f + i * 0.85f) * cell
                 drawRect(outline, Offset(fx, top + backBandH - cell * 0.1f), Size(cell * 0.75f, cell * 0.65f))
@@ -318,16 +431,55 @@ private fun DrawScope.drawStyleFurniture(style: HouseStyle, left: Float, top: Fl
             }
         }
         HouseStyle.CLINICA_GRANJA -> {
-            // Exam cot / grain sacks in Room 2
             drawRoundRect(outline, Offset(left + 7.2f * cell, top + 4.8f * cell), Size(cell * 1.8f, cell * 0.95f), CornerRadius(5f))
             drawRoundRect(Color(0xFF7D857E), Offset(left + 7.3f * cell, top + 4.9f * cell), Size(cell * 1.6f, cell * 0.75f), CornerRadius(4f))
         }
         HouseStyle.ALMACEN_BUNKER -> {
-            // Stacked barrels in Room 1 left corner
             drawCircle(outline, cell * 0.36f, Offset(left + 0.9f * cell, top + 5.6f * cell))
             drawCircle(Color(0xFF755D28), cell * 0.30f, Offset(left + 0.9f * cell, top + 5.6f * cell))
             drawCircle(outline, cell * 0.36f, Offset(left + 1.55f * cell, top + 5.8f * cell))
             drawCircle(Color(0xFF4C524B), cell * 0.30f, Offset(left + 1.55f * cell, top + 5.8f * cell))
+        }
+        HouseStyle.COMISARIA -> {
+            // Front reception desk + steel holding bars in Room 2
+            val dx = left + 2.4f * cell
+            val dy = top + 3.0f * cell
+            drawRect(outline, Offset(dx, dy), Size(cell * 1.6f, cell * 0.65f))
+            drawRect(Color(0xFF3F4C5A), Offset(dx + 2f, dy + 2f), Size(cell * 1.6f - 4f, cell * 0.65f - 4f))
+            for (b in 0..4) {
+                drawRect(Color(0xFF23272B), Offset(left + (6.6f + b * 0.65f) * cell, top + 4.8f * cell), Size(5f, cell * 1.8f))
+            }
+            drawRect(Color(0xFF23272B), Offset(left + 6.5f * cell, top + 4.8f * cell), Size(cell * 2.8f, 6f))
+        }
+        HouseStyle.TALLER_MECANICO -> {
+            // Heavy workbench + stacked spare tires
+            val wx = left + 6.9f * cell
+            val wy = top + 5.0f * cell
+            drawRect(outline, Offset(wx, wy), Size(cell * 2.1f, cell * 0.78f))
+            drawRect(Color(0xFF634832), Offset(wx + 2f, wy + 2f), Size(cell * 2.1f - 4f, cell * 0.78f - 4f))
+            drawCircle(Color(0xFF1E1D1B), cell * 0.38f, Offset(left + 0.9f * cell, top + 5.5f * cell))
+            drawCircle(Color(0xFF4A4742), cell * 0.16f, Offset(left + 0.9f * cell, top + 5.5f * cell))
+            drawCircle(Color(0xFF1E1D1B), cell * 0.36f, Offset(left + 1.55f * cell, top + 5.8f * cell))
+            drawCircle(Color(0xFF4A4742), cell * 0.15f, Offset(left + 1.55f * cell, top + 5.8f * cell))
+        }
+        HouseStyle.FARMACIA -> {
+            // Green-accented dispensary counter
+            val cx = left + 2.5f * cell
+            val cy = top + 3.0f * cell
+            drawRect(outline, Offset(cx, cy), Size(cell * 1.6f, cell * 0.65f))
+            drawRect(Color(0xFF4A785F), Offset(cx + 2f, cy + 2f), Size(cell * 1.6f - 4f, cell * 0.65f - 4f))
+            drawRect(Color(0xFFD6E0D6), Offset(cx + cell * 0.2f, cy + cell * 0.16f), Size(cell * 1.2f, cell * 0.32f))
+        }
+        HouseStyle.CABANA_BOSQUE -> {
+            // Log bunk bed & firewood stack
+            val bx = left + 7.2f * cell
+            val by = top + 4.9f * cell
+            drawRect(outline, Offset(bx, by), Size(cell * 2.0f, cell * 1.2f))
+            drawRect(Color(0xFF5A3D28), Offset(bx + 2f, by + 2f), Size(cell * 1.9f, cell * 1.1f))
+            drawRect(Color(0xFF7D6B54), Offset(bx + cell * 0.12f, by + cell * 0.14f), Size(cell * 0.5f, cell * 0.85f))
+            drawRect(Color(0xFF6B3C2F), Offset(bx + cell * 0.68f, by + cell * 0.1f), Size(cell * 1.16f, cell * 0.92f))
+            drawCircle(Color(0xFF4E3824), cell * 0.24f, Offset(left + 0.9f * cell, top + 5.7f * cell))
+            drawCircle(Color(0xFF7A5D41), cell * 0.18f, Offset(left + 1.35f * cell, top + 5.7f * cell))
         }
     }
 }
