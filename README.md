@@ -15,4 +15,4 @@ Para que Android instale una nueva versión **encima** de la anterior conservand
 
 1. Mantén el mismo `applicationId` (`com.aistudio.zonacero.qvrkpm`) en `app/build.gradle.kts`.
 2. Antes de subir una actualización a GitHub, incrementa `versionCode` (por ejemplo `3` → `4`) y `versionName` (`3.0` → `3.1`) en `app/build.gradle.kts`.
-3. Todas las versiones automáticas usan de forma consistente `debug.keystore.base64` (o tu keystore propio si configuras los secrets `KEYSTORE_BASE64`, `STORE_PASSWORD` y `KEY_PASSWORD` desde la primera versión) para mantener exactamente la misma firma digital.
+3. Para mantener siempre la **misma firma digital** incluso tras meses sin publicar, configura en GitHub **Settings → Secrets and variables → Actions** tus secrets `KEYSTORE_BASE64`, `STORE_PASSWORD` y `KEY_PASSWORD` (o `DEBUG_KEYSTORE_BASE64` con el contenido de `debug.keystore.base64`). Si aún no están configurados, el flujo reutiliza automáticamente una clave en caché (`actions/cache`) para que el APK se genere sin errores.

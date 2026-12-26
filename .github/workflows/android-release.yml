@@ -63,6 +63,12 @@ jobs:
       - name: Set up Gradle cache
         uses: gradle/actions/setup-gradle@v6
 
+      - name: Restore cached signing keystore
+        uses: actions/cache@v5
+        with:
+          path: ci-keystore/debug.keystore
+          key: zonacero-debug-keystore-v1
+
       - name: Ensure Gradle wrapper is executable
         run: chmod +x gradlew
 
@@ -90,22 +96,45 @@ jobs:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
           VERSION_NAME: ${{ steps.meta.outputs.version_name }}
         run: |
           set -e
-          mkdir -p release-dist
+          mkdir -p release-dist ci-keystore
+
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
-            echo "Building Release APK with repository upload keystore..."
+            echo "Building Release APK with repository upload keystore secret..."
             printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "${{ github.workspace }}/release-upload-key.jks"
             KEYSTORE_PATH="${{ github.workspace }}/release-upload-key.jks" ./gradlew :app:assembleRelease --no-daemon --stacktrace
             APK_SRC=$(find app/build/outputs/apk/release -name "*.apk" | head -n1)
           else
-            echo "Building installable APK signed with persistent debug.keystore.base64..."
-            if [ ! -f debug.keystore.base64 ]; then
-              echo "::error::Falta debug.keystore.base64 en el repositorio para firmar de forma consistente."
-              exit 1
+            if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+              echo "Using DEBUG_KEYSTORE_BASE64 secret for consistent signing."
+              printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > debug.keystore
+              cp debug.keystore ci-keystore/debug.keystore
+            elif [ -f debug.keystore.base64 ]; then
+              echo "Using debug.keystore.base64 from repository for consistent signing."
+              tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
+              cp debug.keystore ci-keystore/debug.keystore
+            elif [ -f ci-keystore/debug.keystore ]; then
+              echo "Reusing cached debug.keystore for consistent signing."
+              cp ci-keystore/debug.keystore debug.keystore
+            else
+              echo "No keystore found in repo or secrets; generating persistent debug.keystore..."
+              keytool -genkeypair -noprompt \
+                -keystore ci-keystore/debug.keystore \
+                -storetype PKCS12 \
+                -storepass android \
+                -keypass android \
+                -alias androiddebugkey \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+              cp ci-keystore/debug.keystore debug.keystore
+              echo "::notice::Se generó una clave de firma en caché porque AI Studio no subió debug.keystore.base64. Para garantizar firma permanente incluso tras meses sin publicar, configura KEYSTORE_BASE64/STORE_PASSWORD/KEY_PASSWORD o DEBUG_KEYSTORE_BASE64 en Settings > Secrets > Actions."
             fi
-            tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
+
             keytool -list -keystore debug.keystore -storepass android >/dev/null
             ./gradlew :app:assembleDebug --no-daemon --stacktrace
             APK_SRC=$(find app/build/outputs/apk/debug -name "*.apk" | head -n1)
@@ -141,7 +170,7 @@ jobs:
             echo "APK signature verification passed."
           fi
 
-      - name: Clean up temporary keystores
+      - name: Clean up temporary root keystores
         if: always()
         run: rm -f "${{ github.workspace }}/release-upload-key.jks" debug.keystore
 
